@@ -5,30 +5,30 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 2 — Codegen + Shippable Slice (Plan 3 of 4 complete)
+**Current focus:** Phase 3 — Signal Flow Graph + DSP Simulation (Phase 2 complete)
 
 ## Current Position
 
-Phase: 2 of 4 (Codegen + Shippable Slice)
-Plan: 3 of 4 in current phase — COMPLETE
-Status: Plan 02-03 complete (sequins-cli: build/install commands, end-to-end .sqns → .vst3 bundle verified); Plan 02-04 (VST3 validation in Logic Pro) next
-Last activity: 2026-02-17 — Plan 02-03 complete (sequins build gain.sqns → GainPlugin.vst3 with ad-hoc codesign, cargo test --workspace 62 tests pass)
+Phase: 3 of 4 (Signal Flow Graph + DSP Simulation)
+Plan: 0 of N in current phase — STARTING
+Status: Phase 02 complete — shippable slice gate cleared (GainPlugin loads in Logic Pro, pluginval CI passes); Phase 03 next
+Last activity: 2026-02-17 — Plan 02-04 complete (pluginval passes at strictness 5, Logic Pro: all 4 checks passed, CI validate-vst3 job added)
 
-Progress: [███████░░░] 43%
+Progress: [██████████░░░░] 57%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 7
+- Total plans completed: 8
 - Average duration: 5.9 min
-- Total execution time: ~0.58 hours
+- Total execution time: ~0.65 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-compiler-frontend | 4 | 20 min | 5 min |
-| 02-codegen-shippable-slice | 3 | 19 min | 6.3 min |
+| 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
 
 **Recent Trend:**
 - Last 5 plans: 6 min
@@ -43,7 +43,7 @@ Progress: [███████░░░] 43%
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
-- [Roadmap]: Shippable slice gate — gain plugin loads in Logic Pro before any DSL feature expands. Phase 2 is the gate; Phase 3+ cannot start until it passes.
+- [Roadmap]: Shippable slice gate — gain plugin loads in Logic Pro before any DSL feature expands. Phase 2 is the gate; Phase 3+ cannot start until it passes. **GATE CLEARED 2026-02-17.**
 - [Roadmap]: SFG IR built twice — a minimal stub in Phase 2 (enough for gain→output), then full implementation in Phase 3. This lets Phase 2 ship without waiting for the full IR.
 - [Roadmap]: TDD is enforced at every phase — each crate has snapshot tests covering its input/output contracts before moving to the next plan.
 - [01-01]: Severity::Error only — no warnings tier per CONTEXT.md locked decision
@@ -71,6 +71,9 @@ Recent decisions affecting current work:
 - [02-03]: nih-plug rev updated to verified HEAD 28b149ec — research-phase placeholder 7ec69d0 was not a real commit
 - [02-03]: bundler.toml uses [crate_name] table syntax (not [package.metadata.bundler]) — nih_plug_xtask parses it as HashMap<crate_name, PackageConfig>; correct format gives PascalCase bundle name
 - [02-03]: nih-plug chdir_workspace_root finds leftmost ancestor with Cargo.toml — generated project must be outside Sequins source tree; this is the natural case for real users
+- [02-04]: gen_dir is ~/.sequins/generated/{crate_name}/ — chdir_workspace_root() walked up past .sequins-generated/ into Sequins workspace where gainplugin is unknown; home-dir location is always outside any workspace
+- [02-04]: pluginval at strictness level 5 passes GainPlugin.vst3 — all 15 test suites green (audio processing, automation, buses, state, editor, etc.)
+- [02-04]: Ad-hoc codesign confirmed sufficient for Logic Pro on Apple Silicon — no security prompt, plugin loads cleanly
 
 ### Pending Todos
 
@@ -78,12 +81,12 @@ None.
 
 ### Blockers/Concerns
 
-- macOS code signing on Apple Silicon: ad-hoc signing IS applied (codesign -f -s -). PARTIALLY RESOLVED — ad-hoc sign works for development. Logic Pro loading still needs validation in Plan 02-04.
+- macOS code signing on Apple Silicon: RESOLVED — ad-hoc signing confirmed working in Logic Pro. All 4 DAW checks passed.
 - chumsky 1.0-alpha stability: RESOLVED — using chumsky 0.12.0 stable (not alpha). Workspace pinned. No ongoing concern.
 - nih-plug git dependency: RESOLVED for Phase 2 — pinned to rev 28b149ec (verified). Update intentionally via template change.
 
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Phase 3 context gathered
-Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-CONTEXT.md
+Stopped at: Completed 02-04-PLAN.md — Phase 2 shippable slice gate cleared (Logic Pro: all 4 checks passed, pluginval CI added)
+Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-PLAN.md (or first plan in phase 03)

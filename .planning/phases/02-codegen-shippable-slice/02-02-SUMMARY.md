@@ -122,6 +122,25 @@ None — no external service configuration required.
 - Generated project structure is correct for `cargo xtask bundle` to work once nih-plug is pulled.
 - Rustfmt formatting of generated source deferred to CLI layer (Plan 02-03) — the generated `.rs` is syntactically valid but not formatted.
 
+## Self-Check: PASSED
+
+Files created:
+- crates/sequins-codegen/Cargo.toml: FOUND
+- crates/sequins-codegen/src/lib.rs: FOUND
+- crates/sequins-codegen/src/emit.rs: FOUND
+- crates/sequins-codegen/src/template.rs: FOUND
+- crates/sequins-codegen/src/class_id.rs: FOUND
+- crates/sequins-codegen/tests/snapshots.rs: FOUND
+- crates/sequins-codegen/tests/snapshots/snapshots__emit_gain_plugin.snap: FOUND
+- crates/sequins-codegen/tests/snapshots/snapshots__cargo_toml_template.snap: FOUND
+- crates/sequins-codegen/tests/snapshots/snapshots__bundler_toml_template.snap: FOUND
+- .planning/phases/02-codegen-shippable-slice/02-02-SUMMARY.md: FOUND
+
+Commits:
+- bb85572 test(02-02): add failing snapshot tests for codegen: FOUND
+- 97d1955 feat(02-02): implement codegen emitting nih-plug Rust from SfgGraph: FOUND
+- a7b1e48 docs(02-02): complete sequins-codegen plan: FOUND
+
 ---
 *Phase: 02-codegen-shippable-slice*
 *Completed: 2026-02-17*
