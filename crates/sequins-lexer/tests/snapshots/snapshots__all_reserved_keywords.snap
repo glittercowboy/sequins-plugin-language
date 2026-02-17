@@ -1,0 +1,38 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+expression: tokens
+---
+[
+    (
+        Param,
+        0..5,
+    ),
+    (
+        Filter,
+        6..12,
+    ),
+    (
+        Delay,
+        13..18,
+    ),
+    (
+        Osc,
+        19..22,
+    ),
+    (
+        Env,
+        23..26,
+    ),
+    (
+        Route,
+        27..32,
+    ),
+    (
+        Import,
+        33..39,
+    ),
+    (
+        Test,
+        40..44,
+    ),
+]

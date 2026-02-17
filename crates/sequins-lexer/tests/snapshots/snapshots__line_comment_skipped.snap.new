@@ -1,0 +1,6 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+assertion_line: 41
+expression: tokens
+---
+[]

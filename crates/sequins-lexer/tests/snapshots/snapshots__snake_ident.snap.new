@@ -1,0 +1,11 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+assertion_line: 76
+expression: tokens
+---
+[
+    (
+        SnakeIdent,
+        0..8,
+    ),
+]

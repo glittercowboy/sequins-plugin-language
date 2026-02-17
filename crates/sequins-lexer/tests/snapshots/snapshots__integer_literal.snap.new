@@ -1,0 +1,11 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+assertion_line: 90
+expression: tokens
+---
+[
+    (
+        Integer,
+        0..5,
+    ),
+]

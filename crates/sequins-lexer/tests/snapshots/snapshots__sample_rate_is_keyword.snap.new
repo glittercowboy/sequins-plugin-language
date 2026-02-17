@@ -1,0 +1,11 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+assertion_line: 104
+expression: tokens
+---
+[
+    (
+        SampleRate,
+        0..11,
+    ),
+]

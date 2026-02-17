@@ -1,0 +1,15 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+assertion_line: 97
+expression: tokens
+---
+[
+    (
+        Plugin,
+        0..6,
+    ),
+    (
+        PascalIdent,
+        9..13,
+    ),
+]
