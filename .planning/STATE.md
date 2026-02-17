@@ -5,14 +5,14 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 4 — DSP Stdlib + Reference Plugin (Phase 3 complete)
+**Current focus:** Phase 5 — Verification + Documentation Cleanup (Phase 4 complete)
 
 ## Current Position
 
-Phase: 4 of 4 (DSP Stdlib + Reference Plugin) — COMPLETE
-Plan: 4 of 4 in current phase — COMPLETE
-Status: Phase 04 complete — all 4 plans done. SequinsDelay.vst3 validated in Logic Pro. Sequins v1 language complete.
-Last activity: 2026-02-17 — Plan 04-04 complete (Logic Pro validation approved; mix knob limitation documented as known v1.1 scope item)
+Phase: 5 of 5 (Verification + Documentation Cleanup) — IN PROGRESS
+Plan: 1 of 1 in current phase — Executing
+Status: Executing Phase 5 gap closure — writing retroactive Phase 2 VERIFICATION.md, rebuilding release binary, proving osc/adsr codegen end-to-end.
+Last activity: 2026-02-17 — Plan 05-01 executing (Phase 2 VERIFICATION.md created; Task 2 in progress)
 
 Progress: [████████████████████] 100%
 
