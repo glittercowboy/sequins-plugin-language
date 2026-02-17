@@ -13,3 +13,4 @@ sequins-ir          = { path = "../sequins-ir" }
 sequins-codegen     = { path = "../sequins-codegen" }
 sequins-diagnostics = { path = "../sequins-diagnostics" }
 clap                = { workspace = true }
+dirs                = { workspace = true }

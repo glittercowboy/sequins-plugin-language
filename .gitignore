@@ -1,3 +1,7 @@
 /target/
 # insta snapshot review files — ephemeral, not for committing
 **/*.snap.new
+# sequins build output — produced by `sequins build`
+/build/
+# legacy generated project location (now ~/.sequins/generated/)
+**/.sequins-generated/

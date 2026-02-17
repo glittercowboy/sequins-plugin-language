@@ -86,13 +86,17 @@ pub fn run_build(
     // ------------------------------------------------------------------ //
     // Step 4: Write generated Cargo project                               //
     // ------------------------------------------------------------------ //
-    // Generated project lives at {sqns_file_dir}/.sequins-generated/
-    // Always regenerate on every build — cargo's incremental compilation
-    // handles avoiding unnecessary recompilation.
-    let sqns_dir = sqns_path
-        .parent()
-        .unwrap_or(Path::new("."));
-    let gen_dir: PathBuf = sqns_dir.join(".sequins-generated");
+    // Generated project lives at ~/.sequins/generated/{crate_name}/ — NOT
+    // relative to the .sqns file. Placing it outside every project workspace
+    // prevents nih_plug_xtask::chdir_workspace_root() from walking up past
+    // the generated project root and landing in the user's (or Sequins')
+    // Cargo workspace, where `gainplugin` would not be a known package.
+    // Cargo's incremental compilation still avoids unnecessary recompilation.
+    let gen_dir: PathBuf = dirs::home_dir()
+        .ok_or("Cannot determine home directory")?
+        .join(".sequins")
+        .join("generated")
+        .join(&crate_name);
 
     if verbose {
         eprintln!("[sequins] Writing generated project to {}...", gen_dir.display());

@@ -41,3 +41,41 @@ jobs:
 
       - name: Lint (clippy — warnings are errors)
         run: cargo clippy --workspace -- -D warnings
+
+  validate-vst3:
+    name: VST3 Validation (pluginval)
+    runs-on: macos-latest
+    needs: build-and-test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-vst3-validate
+
+      - name: Build sequins-cli
+        run: cargo build -p sequins-cli
+
+      - name: Build gain plugin
+        run: cargo run -p sequins-cli -- build tests/fixtures/gain.sqns
+
+      - name: Download pluginval
+        run: |
+          curl -L -o /tmp/pluginval_macOS.zip \
+            "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip"
+          unzip /tmp/pluginval_macOS.zip -d /tmp/pluginval_extract
+          # Make the binary executable — unzip sometimes strips the exec bit
+          chmod +x /tmp/pluginval_extract/pluginval.app/Contents/MacOS/pluginval
+
+      - name: Run pluginval (strictness level 5)
+        run: |
+          /tmp/pluginval_extract/pluginval.app/Contents/MacOS/pluginval \
+            --validate-in-process \
+            --strictness-level 5 \
+            --validate ./build/GainPlugin.vst3
