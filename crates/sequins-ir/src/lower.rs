@@ -243,6 +243,10 @@ fn lower_chain_expr(
                 source_line: 1,
                 // Note: GainNode does not carry a span (Phase 2 API). Phase 4 TODO.
             }),
+            DspNode::GainParam { name, .. } => SfgNode::Gain(GainNode {
+                param_name: name.clone(), // parameter-driven gain: uses declared param
+                source_line: 1,
+            }),
             DspNode::FilterCall { mode, args, span } => {
                 let ir_mode = match mode {
                     AstFilterMode::Lp => FilterMode::Lp,

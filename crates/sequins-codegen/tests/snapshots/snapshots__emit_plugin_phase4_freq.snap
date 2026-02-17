@@ -8,8 +8,11 @@ use nih_plug::prelude::*;
 use std::sync::Arc;
 
 // GENERATED: plugin struct from `plugin FilterPlugin` declaration in filter.sqns
+// DSP state fields are auto-generated based on nodes in the process block.
 pub struct FilterPlugin {
     params: Arc<FilterPluginParams>,
+    // GENERATED: sample rate — set in initialize(), used by delay/filter/osc
+    sample_rate: f32,
 }
 
 // GENERATED: params struct with DAW state serialization (TOOL-04)
@@ -47,9 +50,12 @@ impl Default for FilterPlugin {
     fn default() -> Self {
         Self {
             params: Arc::new(FilterPluginParams::default()),
+            sample_rate: 44100.0,
         }
     }
 }
+
+
 
 impl Plugin for FilterPlugin {
     const NAME: &'static str = "FilterPlugin";
@@ -74,22 +80,39 @@ impl Plugin for FilterPlugin {
         self.params.clone()
     }
 
+    fn initialize(
+        &mut self,
+        _audio_io_layout: &AudioIOLayout,
+        buffer_config: &BufferConfig,
+        _context: &mut impl InitContext<Self>,
+    ) -> bool {
+        // GENERATED: capture sample rate for delay/filter/osc computations
+        self.sample_rate = buffer_config.sample_rate;
+        true
+    }
+
     fn process(
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        let sample_rate = self.sample_rate;
         for channel_samples in buffer.iter_samples() {
+    let mut ch_iter = channel_samples.into_iter();
+    let out_l = ch_iter.next().unwrap();
+    let out_r = ch_iter.next().unwrap();
+    #[allow(unused_assignments)]
     let mut signal_l = 0.0f32;
+    #[allow(unused_assignments)]
     let mut signal_r = 0.0f32;
-    let mut samples_iter = channel_samples.into_iter();
     // GENERATED: gain from parameter 'gain'
     let gain_val = self.params.gain.smoothed.next();
     signal_l *= gain_val;
     signal_r *= gain_val;
     // GENERATED: write processed stereo signal back to buffer
-    // Note: samples already written via iter_samples() — no explicit write needed
+    *out_l = signal_l;
+    *out_r = signal_r;
 }
         ProcessStatus::Normal
     }

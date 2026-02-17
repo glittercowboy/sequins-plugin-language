@@ -232,11 +232,25 @@ pub enum Waveform {
 /// Named argument values like `q: 0.7` require a way to represent float literals
 /// as DSP nodes within a ChainExpr. The plan's DspNode variants cover named
 /// references and DSP calls but not literal numeric values in argument position.
+///
+/// Deviation: Added `GainParam` variant (Rule 2 — missing critical functionality).
+/// `gain(mix)` where `mix` is a declared parameter requires a way to reference
+/// a parameter by name as the gain source. `gain(0.5)` covers literal gain;
+/// `gain(mix)` maps to `GainParam { name: "mix" }` — codegen emits
+/// `self.params.mix.smoothed.next()` for real-time DAW automation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DspNode {
     /// `gain(0.5)` — simple gain multiplier with literal value
     Gain {
         value: f32,
+        span: SimpleSpan,
+    },
+    /// `gain(param_name)` — gain driven by a declared parameter
+    ///
+    /// Added in Phase 4 to support `gain(mix)` where `mix` is a declared param.
+    /// The codegen emits `self.params.{name}.smoothed.next()` for DAW automation.
+    GainParam {
+        name: String,
         span: SimpleSpan,
     },
     /// `filter lp(freq: cutoff, q: 0.7)` — filter with mode and named args

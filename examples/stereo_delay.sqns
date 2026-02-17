@@ -1,0 +1,27 @@
+plugin SequinsDelay {
+    input stereo
+    output stereo
+}
+
+// Parameters — visible as knobs in the DAW
+params {
+    param time: ms = 400 [50..2000]
+    param feedback: = 0.5 [0..0.99]
+    param cutoff: Hz = 4000 [500..20000]
+    param mix: = 0.5 [0..1]
+}
+
+// Signal flow — stereo delay with LP filter in feedback path
+// Each repeat gets progressively darker as the filter removes highs
+process {
+    input -> delay(time: time, feedback: feedback) -> filter lp(freq: cutoff, q: 0.7) -> gain(mix) -> output
+}
+
+// Verify delay processes cleanly — output is silent within 64 samples
+// because the 400ms delay (17640 samples) is longer than the sim window.
+// The no_denormals assertion verifies no floating-point underflow.
+test delay_no_denormals {
+    signal impulse
+    assert signal_nonzero = false
+    assert no_denormals
+}

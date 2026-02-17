@@ -172,10 +172,17 @@ pub fn emit_plugin(graph: &SfgGraph) -> String {
 /// Emit a Phase 4 plugin with user-declared params and SFG-driven process body.
 ///
 /// Called when graph.param_decls is non-empty. Generates:
-/// - Plugin struct (same shape as Phase 3, no Mutex)
+/// - Plugin struct with DSP state fields (delay buffers, biquad state, sample_rate)
 /// - Params struct with FloatParam per IrParamDecl (+ bypass)
 /// - Default impl for params
-/// - Plugin impl with process body from SFG schedule
+/// - Plugin impl with initialize() for sample_rate capture and process body from SFG schedule
+///
+/// # DSP state fields (auto-added based on SFG nodes present)
+/// - Delay: delay_buf_l, delay_buf_r (Vec<f32>), delay_pos (usize)
+/// - Filter: biquad_x1_l/r, biquad_x2_l/r, biquad_y1_l/r, biquad_y2_l/r (f32)
+/// - Oscillator: osc_phase (f32)
+/// - Envelope: env_gate (bool) + run_adsr helper method
+/// - Always: sample_rate (f32, initialized to 44100.0, updated in initialize())
 fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     let name = graph.plugin_name();
     let source_file = &graph.source_file;
@@ -183,10 +190,137 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     let class_id_bytes = plugin_class_id(name);
     let class_id = class_id_literal(&class_id_bytes);
 
+    // Inspect schedule to determine which state fields are needed
+    let nodes = graph.schedule_connected_nodes();
+    let has_delay = nodes.iter().any(|n| matches!(n, SfgNode::Delay(_)));
+    let has_filter = nodes.iter().any(|n| matches!(n, SfgNode::Filter(_)));
+    let has_osc = nodes.iter().any(|n| matches!(n, SfgNode::Oscillator(_)));
+    let has_env = nodes.iter().any(|n| matches!(n, SfgNode::Envelope(_)));
+
+    // Build struct fields for DSP state
+    let mut state_fields = String::new();
+    state_fields.push_str("    // GENERATED: sample rate — set in initialize(), used by delay/filter/osc\n");
+    state_fields.push_str("    sample_rate: f32,\n");
+
+    if has_delay {
+        // Delay: max 2s at 192kHz = 384000 samples. We use 2048*96 = 196608 as safe max.
+        // Ring buffer sized at max delay at 192kHz; at runtime we only use delay_samples portion.
+        state_fields.push_str("    // GENERATED: delay ring buffers (stereo) — max 2s at 192kHz\n");
+        state_fields.push_str("    delay_buf_l: Vec<f32>,\n");
+        state_fields.push_str("    delay_buf_r: Vec<f32>,\n");
+        state_fields.push_str("    delay_pos: usize,\n");
+    }
+
+    if has_filter {
+        state_fields.push_str("    // GENERATED: biquad filter state — x1/x2/y1/y2 per channel (RBJ Audio EQ Cookbook)\n");
+        state_fields.push_str("    biquad_x1_l: f32,\n");
+        state_fields.push_str("    biquad_x2_l: f32,\n");
+        state_fields.push_str("    biquad_y1_l: f32,\n");
+        state_fields.push_str("    biquad_y2_l: f32,\n");
+        state_fields.push_str("    biquad_x1_r: f32,\n");
+        state_fields.push_str("    biquad_x2_r: f32,\n");
+        state_fields.push_str("    biquad_y1_r: f32,\n");
+        state_fields.push_str("    biquad_y2_r: f32,\n");
+    }
+
+    if has_osc {
+        state_fields.push_str("    // GENERATED: oscillator phase accumulator (0.0..1.0)\n");
+        state_fields.push_str("    osc_phase: f32,\n");
+    }
+
+    if has_env {
+        state_fields.push_str("    // GENERATED: ADSR envelope gate and state\n");
+        state_fields.push_str("    env_gate: bool,\n");
+        state_fields.push_str("    env_level: f32,\n");
+        state_fields.push_str("    env_state: u8,\n");
+        state_fields.push_str("    env_release_level: f32,\n");
+    }
+
+    // Build Default impl fields for DSP state
+    let mut state_defaults = String::new();
+    state_defaults.push_str("            sample_rate: 44100.0,\n");
+
+    if has_delay {
+        // Pre-allocate max delay buffer: 2s at 192kHz = 384001 samples
+        state_defaults.push_str("            delay_buf_l: vec![0.0f32; 384001],\n");
+        state_defaults.push_str("            delay_buf_r: vec![0.0f32; 384001],\n");
+        state_defaults.push_str("            delay_pos: 0,\n");
+    }
+
+    if has_filter {
+        state_defaults.push_str("            biquad_x1_l: 0.0,\n");
+        state_defaults.push_str("            biquad_x2_l: 0.0,\n");
+        state_defaults.push_str("            biquad_y1_l: 0.0,\n");
+        state_defaults.push_str("            biquad_y2_l: 0.0,\n");
+        state_defaults.push_str("            biquad_x1_r: 0.0,\n");
+        state_defaults.push_str("            biquad_x2_r: 0.0,\n");
+        state_defaults.push_str("            biquad_y1_r: 0.0,\n");
+        state_defaults.push_str("            biquad_y2_r: 0.0,\n");
+    }
+
+    if has_osc {
+        state_defaults.push_str("            osc_phase: 0.0,\n");
+    }
+
+    if has_env {
+        state_defaults.push_str("            env_gate: false,\n");
+        state_defaults.push_str("            env_level: 0.0,\n");
+        state_defaults.push_str("            env_state: 0,\n");
+        state_defaults.push_str("            env_release_level: 0.0,\n");
+    }
+
     // Use the split struct/default functions so the plugin template stays clean
     let params_struct = emit_params_struct_from_decls(name, &graph.param_decls, source_file);
     let params_default = emit_params_default(name, &graph.param_decls, source_file);
     let process_body = emit_process_from_sfg(graph);
+
+    // ADSR helper method — only emitted when envelope node is present
+    let adsr_impl = if has_env {
+        formatdoc! {r#"
+            impl {name} {{
+                /// Run one sample of the ADSR envelope state machine.
+                ///
+                /// gate > 0.5: trigger attack if in idle/release. gate <= 0.5: trigger release.
+                /// Returns the current envelope level (0.0..1.0).
+                ///
+                /// State codes: 0=idle, 1=attack, 2=decay, 3=sustain, 4=release
+                fn run_adsr(&mut self, gate: f32, attack_s: f32, decay_s: f32, sustain: f32, release_s: f32, sample_rate: f32) -> f32 {{
+                    let dt = 1.0 / sample_rate;
+                    if gate > 0.5 {{
+                        if self.env_state == 0 || self.env_state == 4 {{
+                            self.env_state = 1; // begin attack
+                        }}
+                    }} else {{
+                        if self.env_state != 0 && self.env_state != 4 {{
+                            self.env_release_level = self.env_level;
+                            self.env_state = 4; // begin release
+                        }}
+                    }}
+                    match self.env_state {{
+                        1 => {{ // attack
+                            self.env_level += dt / attack_s.max(1e-6);
+                            if self.env_level >= 1.0 {{ self.env_level = 1.0; self.env_state = 2; }}
+                        }}
+                        2 => {{ // decay
+                            self.env_level -= dt / decay_s.max(1e-6);
+                            if self.env_level <= sustain {{ self.env_level = sustain; self.env_state = 3; }}
+                        }}
+                        3 => {{ // sustain
+                            self.env_level = sustain;
+                        }}
+                        4 => {{ // release
+                            self.env_level -= self.env_release_level * dt / release_s.max(1e-6);
+                            if self.env_level <= 0.0 {{ self.env_level = 0.0; self.env_state = 0; }}
+                        }}
+                        _ => {{ self.env_level = 0.0; }} // idle
+                    }}
+                    self.env_level
+                }}
+            }}
+        "#, name = name}
+    } else {
+        String::new()
+    };
 
     formatdoc! {r#"
         // GENERATED by sequins — do not edit. Source: {source_file}
@@ -195,9 +329,10 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
         use std::sync::Arc;
 
         // GENERATED: plugin struct from `plugin {name}` declaration in {source_file}
+        // DSP state fields are auto-generated based on nodes in the process block.
         pub struct {name} {{
             params: Arc<{name}Params>,
-        }}
+        {state_fields}}}
 
         {params_struct}
 
@@ -207,9 +342,11 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
             fn default() -> Self {{
                 Self {{
                     params: Arc::new({name}Params::default()),
-                }}
+        {state_defaults}        }}
             }}
         }}
+
+        {adsr_impl}
 
         impl Plugin for {name} {{
             const NAME: &'static str = "{name}";
@@ -234,12 +371,24 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
                 self.params.clone()
             }}
 
+            fn initialize(
+                &mut self,
+                _audio_io_layout: &AudioIOLayout,
+                buffer_config: &BufferConfig,
+                _context: &mut impl InitContext<Self>,
+            ) -> bool {{
+                // GENERATED: capture sample rate for delay/filter/osc computations
+                self.sample_rate = buffer_config.sample_rate;
+                true
+            }}
+
             fn process(
                 &mut self,
                 buffer: &mut Buffer,
                 _aux: &mut AuxiliaryBuffers,
                 _context: &mut impl ProcessContext<Self>,
             ) -> ProcessStatus {{
+                let sample_rate = self.sample_rate;
                 {process_body}
                 ProcessStatus::Normal
             }}
@@ -255,8 +404,11 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     "#,
         source_file = source_file,
         name = name,
+        state_fields = state_fields,
+        state_defaults = state_defaults,
         params_struct = params_struct,
         params_default = params_default,
+        adsr_impl = adsr_impl,
         process_body = process_body,
         class_id = class_id,
     }
@@ -465,11 +617,29 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
     let nodes = graph.schedule_connected_nodes();
     let mut body_lines: Vec<String> = Vec::new();
 
-    // Always wrap in per-sample buffer iteration
+    // Always wrap in per-sample buffer iteration.
+    //
+    // In-place stereo processing pattern (nih-plug):
+    //   1. Get mutable references to L and R channel samples via into_iter()
+    //   2. Read input values from those refs
+    //   3. Process signal_l / signal_r through DSP chain
+    //   4. Write processed values back through the same mutable refs (Output node)
+    //
+    // We obtain out_l/out_r at the top (Input node), hold them across the DSP chain,
+    // then write back (Output node). The refs are valid for the lifetime of the
+    // channel_samples borrow (one per buffer iteration).
+    // signal_l and signal_r are initialized when the Input node is processed.
+    // We declare them before the match so all branches can use them.
+    // The #[allow(unused_assignments)] suppresses the "initial 0.0 never read" warning —
+    // the Input node always overwrites these before any DSP node reads them.
     body_lines.push("for channel_samples in buffer.iter_samples() {".to_string());
+    body_lines.push("    let mut ch_iter = channel_samples.into_iter();".to_string());
+    body_lines.push("    let out_l = ch_iter.next().unwrap();".to_string());
+    body_lines.push("    let out_r = ch_iter.next().unwrap();".to_string());
+    body_lines.push("    #[allow(unused_assignments)]".to_string());
     body_lines.push("    let mut signal_l = 0.0f32;".to_string());
+    body_lines.push("    #[allow(unused_assignments)]".to_string());
     body_lines.push("    let mut signal_r = 0.0f32;".to_string());
-    body_lines.push("    let mut samples_iter = channel_samples.into_iter();".to_string());
 
     for node in &nodes {
         match node {
@@ -477,8 +647,8 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push(
                     "    // GENERATED: read stereo input from buffer".to_string(),
                 );
-                body_lines.push("    signal_l = *samples_iter.next().unwrap_or(&mut 0.0f32);".to_string());
-                body_lines.push("    signal_r = *samples_iter.next().unwrap_or(&mut signal_l.clone());".to_string());
+                body_lines.push("    signal_l = *out_l;".to_string());
+                body_lines.push("    signal_r = *out_r;".to_string());
             }
             SfgNode::Gain(g) => {
                 let param = &g.param_name;
@@ -596,7 +766,8 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
             }
             SfgNode::Output { .. } => {
                 body_lines.push("    // GENERATED: write processed stereo signal back to buffer".to_string());
-                body_lines.push("    // Note: samples already written via iter_samples() — no explicit write needed".to_string());
+                body_lines.push("    *out_l = signal_l;".to_string());
+                body_lines.push("    *out_r = signal_r;".to_string());
             }
         }
     }

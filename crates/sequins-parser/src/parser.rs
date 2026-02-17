@@ -104,6 +104,8 @@ struct RawTest {
 enum RawDspNode {
     /// `gain(float_span)` — literal gain value
     Gain { value_span: FloatSpan, span: SimpleSpan },
+    /// `gain(name_span)` — parameter-driven gain (e.g. `gain(mix)`)
+    GainParam { name_span: SimpleSpan, span: SimpleSpan },
     /// `filter mode_span(args)` — filter with mode keyword span
     FilterCall { mode_span: SimpleSpan, args: Vec<RawNamedArg>, span: SimpleSpan },
     /// `delay(args)`
@@ -353,6 +355,10 @@ fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
             value: parse_float_span(value_span, src),
             span,
         },
+        RawDspNode::GainParam { name_span, span } => DspNode::GainParam {
+            name: src[name_span.start..name_span.end].to_string(),
+            span,
+        },
         RawDspNode::FilterCall { mode_span, args, span } => {
             let mode_str = &src[mode_span.start..mode_span.end];
             let mode = match mode_str {
@@ -423,6 +429,7 @@ fn convert_named_args(args: Vec<RawNamedArg>, src: &str) -> Vec<(String, ChainEx
 fn node_span(node: &DspNode) -> SimpleSpan {
     match node {
         DspNode::Gain { span, .. }
+        | DspNode::GainParam { span, .. }
         | DspNode::FilterCall { span, .. }
         | DspNode::DelayCall { span, .. }
         | DspNode::OscCall { span, .. }
@@ -854,13 +861,30 @@ where
     // ── Phase 4: DSP node parsers ──────────────────────────────────────────────
 
     // `gain(float)` — literal gain multiplier
-    let gain_call = just(Token::SnakeIdent) // "gain" — matched as SnakeIdent at lexer level
+    // `gain(param)` — parameter-driven gain (e.g. `gain(mix)`)
+    //
+    // Two separate parsers: gain_call_literal tries float first (gain(0.5)),
+    // gain_call_param handles SnakeIdent (gain(mix)). Both start with "gain" SnakeIdent.
+    // gain_call_literal is tried first in choice() to avoid ambiguity.
+    let gain_call_literal = just(Token::SnakeIdent) // "gain"
         .ignore_then(
             just(Token::Float).map_with(|_, e| e.span())
                 .or(just(Token::Integer).map_with(|_, e| e.span()))
                 .delimited_by(just(Token::LParen), just(Token::RParen))
         )
         .map_with(|value_span, e| RawDspNode::Gain { value_span, span: e.span() });
+
+    // `gain(param_name)` — parameter-driven gain: SnakeIdent in parens
+    let gain_call_param = just(Token::SnakeIdent) // "gain"
+        .ignore_then(
+            just(Token::SnakeIdent)
+                .map_with(|_, e| e.span())
+                .delimited_by(just(Token::LParen), just(Token::RParen))
+        )
+        .map_with(|name_span, e| RawDspNode::GainParam { name_span, span: e.span() });
+
+    // Combined gain_call: try literal first, then param ref
+    let gain_call = choice((gain_call_literal, gain_call_param));
 
     // `filter mode(named_args)` — filter node with mode keyword
     let filter_call = just(Token::Filter)
