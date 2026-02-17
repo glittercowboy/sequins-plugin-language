@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 3 of 4 (Signal Flow Graph + DSP Simulation)
-Plan: 1 of 3 in current phase — IN PROGRESS
-Status: Phase 03 plan 01 complete — petgraph SFG with scheduling, cycle detection, FNV class IDs
-Last activity: 2026-02-17 — Plan 03-01 complete (StableDiGraph replaces Phase 2 flat SfgGraph stub)
+Plan: 2 of 3 in current phase — IN PROGRESS
+Status: Phase 03 plan 02 complete — fundsp-backed sequins-sim DSP interpreter with assertions, runner, output
+Last activity: 2026-02-17 — Plan 03-02 complete (sequins-sim crate: SfgInterpreter, assertions, TestRunner, render_text/json)
 
-Progress: [███████████░░░] 63%
+Progress: [████████████░░] 70%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 9
-- Average duration: 6.0 min
-- Total execution time: ~0.82 hours
+- Total plans completed: 10
+- Average duration: 6.2 min
+- Total execution time: ~0.92 hours
 
 **By Phase:**
 
@@ -29,10 +29,10 @@ Progress: [███████████░░░] 63%
 |-------|-------|-------|----------|
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
-| 03-signal-flow-graph-dsp-simulation | 1 of 3 | 10 min | 10 min |
+| 03-signal-flow-graph-dsp-simulation | 2 of 3 | 20 min | 10 min |
 
 **Recent Trend:**
-- Last 5 plans: 7 min
+- Last 5 plans: 8 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -80,6 +80,11 @@ Recent decisions affecting current work:
 - [03-01]: SfgNode::Gain span is SimpleSpan(0..0) placeholder — Phase 4 will thread byte offsets through TypedAst for exact source mapping
 - [03-01]: DefaultHasher→FnvHasher changes class ID values — one-time intentional breaking change; now permanently stable across Rust toolchain versions
 - [03-01]: E0500–E0549 range assigned to graph validation errors (Phase::Graph); previously E0500+ was "reserved for future phases"
+- [03-02]: fundsp prelude32::mul() takes f32 (not f64) — research doc incorrectly noted f64; prelude32 API is f32 throughout; confirmed from source
+- [03-02]: An<X: AudioNode + Sync + Send> implements AudioUnit via blanket impl in audiounit.rs — Box::new(mul(gain)) gives Box<dyn AudioUnit> directly
+- [03-02]: schedule_nodes() added to SfgGraph public API — schedule() returns Vec<NodeIndex> (petgraph internal); external crates need SfgNode data in topological order
+- [03-02]: output_matches_reference compares up to reference.len() samples — reference is a partial spec; longer output with matching prefix passes
+- [03-02]: fundsp features=["std"] required — default-features=false removes std which resample.rs needs for Vec/vec!; files/fft still excluded
 
 ### Pending Todos
 
@@ -94,5 +99,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 03-01-PLAN.md — petgraph SFG with scheduling, cycle detection, FNV class IDs
-Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-02-PLAN.md
+Stopped at: Completed 03-02-PLAN.md — sequins-sim DSP interpreter with fundsp, assertions, runner, output
+Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-03-PLAN.md
