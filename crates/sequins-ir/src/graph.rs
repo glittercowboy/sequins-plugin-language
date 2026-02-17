@@ -159,6 +159,31 @@ impl SfgGraph {
             .collect()
     }
 
+    /// Returns (schedule_position, &SfgNode) pairs for connected nodes in topological order.
+    ///
+    /// Position is the 0-based index within the connected schedule. Synthetic placeholder
+    /// nodes (unconnected gain nodes from lower_with_process) are excluded.
+    ///
+    /// Used by codegen to derive indexed state field names (n{pos}_biquad_x1_l) and
+    /// named bus variables (n{pos}_out_l) for collision-free multi-instance support.
+    ///
+    /// # Panics
+    /// Panics if the graph contains a cycle (see schedule()).
+    pub fn schedule_connected_nodes_indexed(&self) -> Vec<(usize, &SfgNode)> {
+        self.schedule()
+            .into_iter()
+            .filter(|&idx| {
+                self.dag.edges(idx).next().is_some()
+                    || self.dag.edges_directed(idx, petgraph::Direction::Incoming).next().is_some()
+            })
+            .map(|idx| {
+                self.dag.node_weight(idx)
+                    .expect("schedule() returned invalid NodeIndex")
+            })
+            .enumerate()
+            .collect()
+    }
+
     /// Returns the predecessor NodeIndex values for the given node index.
     ///
     /// In the SFG DAG, edges are directed source → sink (signal flows along edges).
@@ -274,6 +299,88 @@ mod tests {
             "gain (pos {}) must appear before output (pos {}) in topological order",
             gain_pos,
             output_pos
+        );
+    }
+
+    /// Verify schedule_connected_nodes_indexed() on a multi-node process graph.
+    ///
+    /// Uses a filter plugin source with input → filter lp → output.
+    /// Asserts:
+    ///   1. Positions are sequential 0, 1, 2, ...
+    ///   2. Indexed node count equals schedule_connected_nodes().len()
+    ///   3. Node types at each position match expected order (Input, Filter, Output)
+    ///
+    /// Synthetic placeholder gain nodes added by lower_with_process are excluded.
+    #[test]
+    fn test_schedule_connected_nodes_indexed() {
+        use crate::lower::lower;
+        let src = r#"plugin FilterPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param freq: Hz = 1000 [20..20000]
+}
+
+process {
+    input -> filter lp(freq: freq, q: 0.7) -> output
+}"#;
+        let (typed_opt, bag) = sequins_types::check(src, "filter.sqns");
+        assert!(!bag.has_errors(), "test setup: {:?}", bag.diagnostics());
+        let typed = typed_opt.expect("test setup: no TypedAst");
+        let graph = lower(&typed, "filter.sqns");
+
+        let indexed = graph.schedule_connected_nodes_indexed();
+        let connected = graph.schedule_connected_nodes();
+
+        // Positions must be sequential 0, 1, 2, ...
+        for (expected_pos, (actual_pos, _node)) in indexed.iter().enumerate() {
+            assert_eq!(
+                *actual_pos, expected_pos,
+                "position at slot {} must be {}, got {}",
+                expected_pos, expected_pos, actual_pos
+            );
+        }
+
+        // Indexed count must equal connected count.
+        assert_eq!(
+            indexed.len(),
+            connected.len(),
+            "schedule_connected_nodes_indexed() must return the same count as schedule_connected_nodes()"
+        );
+
+        // Node types must match at each position.
+        for (pos, ((_idx_pos, indexed_node), connected_node)) in
+            indexed.iter().zip(connected.iter()).enumerate()
+        {
+            assert_eq!(
+                std::mem::discriminant(*indexed_node),
+                std::mem::discriminant(*connected_node),
+                "node type mismatch at position {}: indexed={:?}, connected={:?}",
+                pos,
+                indexed_node,
+                connected_node
+            );
+        }
+
+        // Must have at least Input, Filter, Output (3 connected nodes).
+        assert!(
+            indexed.len() >= 3,
+            "filter process graph must have at least 3 connected nodes, got {}",
+            indexed.len()
+        );
+
+        // First node must be Input, last must be Output.
+        assert!(
+            matches!(indexed[0].1, SfgNode::Input { .. }),
+            "first connected node must be Input, got {:?}",
+            indexed[0].1
+        );
+        assert!(
+            matches!(indexed[indexed.len() - 1].1, SfgNode::Output { .. }),
+            "last connected node must be Output, got {:?}",
+            indexed[indexed.len() - 1].1
         );
     }
 }
