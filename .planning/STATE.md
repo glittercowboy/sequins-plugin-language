@@ -9,15 +9,17 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 
 ## Current Position
 
-Phase: Not started (defining requirements)
-Plan: —
-Status: Defining requirements
-Last activity: 2026-02-17 — Milestone v1.1 started
+Phase: 6 — IR Foundation and Codegen Refactor
+Plan: Not started
+Status: Roadmap defined, ready to plan Phase 6
+Last activity: 2026-02-17 — v1.1 roadmap created (Phases 6-10)
+
+**Progress bar:** Phase 6 of 10 (Phases 1-5 complete, Phases 6-10 pending)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 14
+- Total plans completed: 14 (all v1.0)
 - Average duration: 7.0 min
 - Total execution time: ~1.82 hours
 
@@ -111,6 +113,19 @@ Recent decisions affecting current work:
 - [04-04]: Output node writes *out_l/*out_r back to buffer — nih-plug in-place processing requires explicit write-back; earlier code had only a comment here
 - [Phase 05]: osc_adsr.sqns uses declared params (not literals in named args) — codegen reads self.params.{name}.smoothed.next() so params must be declared in the params block
 
+### v1.1 Architecture Decisions
+
+- [Roadmap v1.1]: Phase 6 is a hard gate — named-bus codegen model + state field indexing must land before any parallel routing syntax is touched
+- [Roadmap v1.1]: Feedback (Phase 8) uses EdgeKind enum (Signal | Feedback) on StableDiGraph edges — feedback edges excluded from toposort to keep DAG acyclic; feedback state crosses process() boundaries via plugin struct fields (same pattern as existing Delay node)
+- [Roadmap v1.1]: CLAP (Phase 7) precedes AU (Phase 9) — clap-wrapper-rs reads nih_export_clap!() symbol; CLAP entry must exist before AU wrapping can work
+- [Roadmap v1.1]: raw_dsp stable API contract — injection point names are raw_in_l / raw_in_r (immutable across parallel routing bus renames); must be defined in Phase 9 spec before any raw_dsp implementation
+- [Roadmap v1.1]: DC blocker coefficient is sample-rate-derived — formula: 1.0 - (2.0 * PI * 5.0 / sample_rate); recomputed in initialize(); hardcoding 0.995 is wrong (produces ~10 Hz cutoff at 96 kHz)
+- [Roadmap v1.1]: CLAP_ID is deterministically derived from plugin name (reverse-domain format: com.sequins.{plugin-name}); documented as permanent once shipped — changing it destroys user preset data
+- [Roadmap v1.1]: AUv2 bundling via clap-wrapper-rs 0.2.1 — MEDIUM confidence; spike a minimal test plugin early in Phase 9 before committing to full implementation
+- [Roadmap v1.1]: RT-safety enforcement uses nih-plug assert_process_allocs feature flag in generated Cargo.toml + static blocklist analysis for raw_dsp blocks in sequins-ir RT-safety validate pass
+- [Roadmap v1.1]: Envelope follower uses peak detection (abs(x) > level → attack_coeff, else release_coeff) NOT RMS — RMS misses transients; write transient test before implementing codegen (TDD)
+- [Roadmap v1.1]: LFO rates clamped to 100 Hz max in codegen — aliasing risk at audio rate; documented limitation
+
 ### Pending Todos
 
 None.
@@ -120,9 +135,11 @@ None.
 - macOS code signing on Apple Silicon: RESOLVED — ad-hoc signing confirmed working in Logic Pro. All 4 DAW checks passed.
 - chumsky 1.0-alpha stability: RESOLVED — using chumsky 0.12.0 stable (not alpha). Workspace pinned. No ongoing concern.
 - nih-plug git dependency: RESOLVED for Phase 2 — pinned to rev 28b149ec (verified). Update intentionally via template change.
+- AUv2 bundling end-to-end: ACTIVE — clap-wrapper-rs 0.2.1 behavior in Logic Pro not yet hands-on validated. Spike early in Phase 9.
+- rand 0.9 SmallRng RT-safety: ACTIVE — confirm stack-allocation behavior before noise generator codegen lands in Phase 9.
 
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: v1.0 milestone archived
-Resume file: N/A — milestone complete, use /gsd:new-milestone for next
+Stopped at: v1.1 roadmap created
+Resume file: .planning/ROADMAP.md (Phase 6 ready for /gsd:plan-phase 6)

@@ -99,37 +99,37 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| ROUTE-01 | — | Pending |
-| ROUTE-02 | — | Pending |
-| ROUTE-03 | — | Pending |
-| ROUTE-04 | — | Pending |
-| ROUTE-05 | — | Pending |
-| ROUTE-06 | — | Pending |
-| DSP-06 | — | Pending |
-| DSP-07 | — | Pending |
-| DSP-08 | — | Pending |
-| DSP-09 | — | Pending |
-| DSP-10 | — | Pending |
-| DSP-11 | — | Pending |
-| TYPE-01 | — | Pending |
-| TYPE-02 | — | Pending |
-| COMP-01 | — | Pending |
-| LANG-09 | — | Pending |
-| SAFE-01 | — | Pending |
-| SAFE-02 | — | Pending |
-| SAFE-03 | — | Pending |
-| FMT-01 | — | Pending |
-| FMT-02 | — | Pending |
-| FMT-03 | — | Pending |
-| TOOL-07 | — | Pending |
-| QUAL-01 | — | Pending |
-| POC-02 | — | Pending |
+| QUAL-01 | Phase 6 | Pending |
+| ROUTE-01 | Phase 7 | Pending |
+| ROUTE-02 | Phase 7 | Pending |
+| ROUTE-03 | Phase 7 | Pending |
+| ROUTE-04 | Phase 7 | Pending |
+| FMT-01 | Phase 7 | Pending |
+| FMT-03 | Phase 7 | Pending |
+| LANG-09 | Phase 7 | Pending |
+| TYPE-01 | Phase 7 | Pending |
+| TYPE-02 | Phase 7 | Pending |
+| ROUTE-05 | Phase 8 | Pending |
+| ROUTE-06 | Phase 8 | Pending |
+| COMP-01 | Phase 8 | Pending |
+| DSP-06 | Phase 9 | Pending |
+| DSP-07 | Phase 9 | Pending |
+| DSP-08 | Phase 9 | Pending |
+| DSP-09 | Phase 9 | Pending |
+| DSP-10 | Phase 9 | Pending |
+| DSP-11 | Phase 9 | Pending |
+| SAFE-01 | Phase 9 | Pending |
+| SAFE-02 | Phase 9 | Pending |
+| SAFE-03 | Phase 9 | Pending |
+| FMT-02 | Phase 9 | Pending |
+| TOOL-07 | Phase 9 | Pending |
+| POC-02 | Phase 10 | Pending |
 
 **Coverage:**
 - v1.1 requirements: 25 total
-- Mapped to phases: 0
-- Unmapped: 25 ⚠️
+- Mapped to phases: 25
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-02-17*
-*Last updated: 2026-02-17 after initial definition*
+*Last updated: 2026-02-17 after roadmap creation*
