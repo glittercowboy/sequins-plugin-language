@@ -1,0 +1,15 @@
+[package]
+name = "sequins-cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "sequins"
+path = "src/main.rs"
+
+[dependencies]
+sequins-types       = { path = "../sequins-types" }
+sequins-ir          = { path = "../sequins-ir" }
+sequins-codegen     = { path = "../sequins-codegen" }
+sequins-diagnostics = { path = "../sequins-diagnostics" }
+clap                = { workspace = true }
