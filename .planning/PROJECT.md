@@ -35,6 +35,7 @@ A music producer with no coding knowledge can direct Claude to build a professio
 - Declarative GUI system — deferred to milestone 2 (use auto-generated default UI for v1)
 - Commercial build pipeline (signing, notarization, installers) — deferred to milestone 2
 - Plugin marketplace / ecosystem — future vision
+- LSP (Language Server Protocol) — IDE support (autocomplete, inline errors, go-to-definition). Deferred to milestone 2+
 - AAX (Pro Tools) format — low priority, future consideration
 
 ## Context
