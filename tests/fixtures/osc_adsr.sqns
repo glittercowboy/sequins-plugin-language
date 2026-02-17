@@ -1,0 +1,22 @@
+// osc_adsr.sqns — codegen coverage fixture for Phase 5 verification
+// Proves oscillator and ADSR codegen arms produce valid Rust that compiles to a .vst3 bundle.
+// This is NOT meant as a useful plugin — it exercises the SfgNode::Oscillator and
+// SfgNode::Envelope codegen paths in emit.rs (lines ~714, ~735).
+
+plugin OscAdsrTest {
+    input stereo
+    output stereo
+}
+
+params {
+    param freq: Hz = 440 [20..20000]
+    param attack: ms = 10 [1..5000]
+    param decay: ms = 100 [1..5000]
+    param sustain: = 0.7 [0..1]
+    param release: ms = 200 [1..5000]
+    param level: = 0.5 [0..1]
+}
+
+process {
+    osc sine(freq: freq) -> adsr(attack: attack, decay: decay, sustain: sustain, release: release) -> gain(level) -> output
+}
