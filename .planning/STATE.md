@@ -5,30 +5,30 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 2 — Codegen + Shippable Slice (Plan 1 of 4 complete)
+**Current focus:** Phase 2 — Codegen + Shippable Slice (Plan 2 of 4 complete)
 
 ## Current Position
 
 Phase: 2 of 4 (Codegen + Shippable Slice)
-Plan: 1 of 4 in current phase — COMPLETE
-Status: Plan 02-01 complete (sequins-ir SFG stub); Plan 02-02 (codegen) next
-Last activity: 2026-02-17 — Plan 02-01 complete (sequins-ir: lower(TypedAst) → SfgGraph, GainNode, 3 snapshot tests)
+Plan: 2 of 4 in current phase — COMPLETE
+Status: Plan 02-02 complete (sequins-codegen: emit_plugin, write_project, class ID, snapshots); Plan 02-03 (sequins-cli) next
+Last activity: 2026-02-17 — Plan 02-02 complete (sequins-codegen: emit_plugin(SfgGraph)→nih-plug Rust, write_project, 5 snapshot tests locked)
 
-Progress: [█████░░░░░] 31%
+Progress: [██████░░░░] 37%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 5
+- Total plans completed: 6
 - Average duration: 5 min
-- Total execution time: ~0.35 hours
+- Total execution time: ~0.42 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-compiler-frontend | 4 | 20 min | 5 min |
-| 02-codegen-shippable-slice | 1 | 3 min | 3 min |
+| 02-codegen-shippable-slice | 2 | 8 min | 4 min |
 
 **Recent Trend:**
 - Last 5 plans: 5 min
@@ -64,6 +64,10 @@ Recent decisions affecting current work:
 - [02-01]: crate_name() returns all-lowercase with no separators — "GainPlugin" → "gainplugin" matching Cargo package name convention; bundle display name comes from bundler.toml separately
 - [02-01]: GainNode param_name hardcoded to "gain" — .sqns param syntax is Phase 4; gain is implicit for shippable slice
 - [02-01]: SfgGraph is a flat struct in Phase 2 — Phase 3 replaces internals with petgraph DAG; public API (plugin_name, crate_name, gain_node) kept stable for codegen
+- [02-02]: String template codegen (indoc::formatdoc!) preferred over quote!/syn/prettyplease — formatdoc! preserves // GENERATED: comments which prettyplease strips
+- [02-02]: emit_plugin() and write_project() do NOT run rustfmt — separation of concerns; CLI (Plan 02-03) is responsible for formatting
+- [02-02]: DefaultHasher two-pass for VST3 class ID (deterministic, no external dep); Phase 3+ should switch to stable hash (FNV-1a/SHA-256)
+- [02-02]: nih-plug pinned to rev 7ec69d0 in generated Cargo.toml — explicit SHA prevents silent API drift; update intentionally
 
 ### Pending Todos
 
@@ -78,5 +82,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 02-01-PLAN.md — sequins-ir SFG stub with lower(TypedAst) → SfgGraph, GainNode, 3 snapshot tests locked
-Resume file: .planning/phases/02-codegen-shippable-slice/02-02-PLAN.md
+Stopped at: Completed 02-02-PLAN.md — sequins-codegen with emit_plugin(SfgGraph)→nih-plug Rust, write_project, plugin_class_id, 5 snapshot tests locked
+Resume file: .planning/phases/02-codegen-shippable-slice/02-03-PLAN.md
