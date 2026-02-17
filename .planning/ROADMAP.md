@@ -69,8 +69,8 @@ Plans:
 
 Plans:
 - [x] 03-01-PLAN.md — petgraph-backed SFG with topological scheduling, cycle detection, fnv class ID [TDD]
-- [ ] 03-02-PLAN.md — sequins-sim crate: fundsp DSP interpreter, signals, assertions, test runner [TDD]
-- [ ] 03-03-PLAN.md — test block parser + `sequins test` CLI command, end-to-end validation
+- [x] 03-02-PLAN.md — sequins-sim crate: fundsp DSP interpreter, signals, assertions, test runner [TDD]
+- [x] 03-03-PLAN.md — test block parser + `sequins test` CLI command, end-to-end validation
 
 ### Phase 4: DSP Stdlib + Reference Plugin
 **Goal**: The v1 DSL surface is complete — all standard DSP primitives, full parameter syntax, and signal routing — and one reference plugin built in Sequins proves the language
@@ -82,13 +82,13 @@ Plans:
   3. All five DSP primitives (gain, biquad filter LP/HP/BP/notch, delay line, sine oscillator, ADSR envelope) have passing reference tests — impulse/frequency responses match known-correct values
   4. The reference plugin (a simple parametric EQ band or stereo delay) loads in Logic Pro, processes audio correctly, and all parameters save/restore on project reload
   5. The reference plugin's Sequins source is self-documenting — a music producer reading it can understand what each line does without knowing Rust
-**Plans**: TBD
+**Plans**: 4 plans
 
 Plans:
-- [ ] 04-01: Parser + type checker extensions — parameter declaration syntax, `->` routing operator, LANG-03/04/07 coverage
-- [ ] 04-02: DSP stdlib — biquad filter (Audio EQ Cookbook formulas), delay line, sine oscillator with reference tests
-- [ ] 04-03: ADSR envelope primitive with reference tests; FTZ/DAZ verification in feedback paths (denormal protection)
-- [ ] 04-04: Reference plugin — design, implement in Sequins, validate in Logic Pro; document as canonical example
+- [ ] 04-01-PLAN.md — Lexer + parser extensions: Arrow token, param/process block grammar, DSP primitive syntax, all Phase 4 AST types [TDD]
+- [ ] 04-02-PLAN.md — Type checker updates + IR extension: remove reserved errors, param validation, SfgNode DSP variants, lower() for process blocks [TDD]
+- [ ] 04-03-PLAN.md — Codegen + sim extension: FloatParam emission, per-node process body, fundsp DSP primitive mapping, reference tests [TDD]
+- [ ] 04-04-PLAN.md — SequinsPingPong reference plugin: write .sqns, build VST3, validate in Logic Pro (checkpoint)
 
 ## Progress
 
@@ -99,5 +99,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Compiler Frontend | 4/4 | Complete | 2026-02-17 |
 | 2. Codegen + Shippable Slice | 4/4 | Complete | 2026-02-17 |
-| 3. Signal Flow Graph + DSP Simulation | 1/3 | In progress | - |
+| 3. Signal Flow Graph + DSP Simulation | 3/3 | Complete | 2026-02-17 |
 | 4. DSP Stdlib + Reference Plugin | 0/4 | Not started | - |
