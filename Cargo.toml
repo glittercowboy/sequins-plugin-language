@@ -4,6 +4,7 @@ members = [
     "crates/sequins-lexer",
     "crates/sequins-parser",
     "crates/sequins-types",
+    "crates/sequins-ir",
 ]
 resolver = "2"
 

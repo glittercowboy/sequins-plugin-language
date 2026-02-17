@@ -1,0 +1,12 @@
+[package]
+name = "sequins-ir"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sequins-types = { path = "../sequins-types" }
+serde = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true, features = ["yaml"] }
+sequins-types = { path = "../sequins-types" }
