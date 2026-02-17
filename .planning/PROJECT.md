@@ -55,6 +55,7 @@ A music producer with no coding knowledge can direct Claude to build a professio
 - **AI-first**: Every design decision should ask "does this make AI-generated code more reliable?"
 - **Opinionated**: One right way to do things. No flexibility for flexibility's sake
 - **Plugin format**: VST3 for v1 (industry standard, widest compatibility)
+- **Methodology**: Strict TDD — every compiler layer (lexer, parser, type checker, codegen) has clear input/output contracts, making test-first development the natural approach. Tests are the safety net that lets us move fast without breaking earlier layers
 
 ## Key Decisions
 
@@ -68,6 +69,7 @@ A music producer with no coding knowledge can direct Claude to build a professio
 | macOS only for v1 | Creator's platform, most plugin producers on Mac, simplifies initial scope | — Pending |
 | Declarative signal flow syntax | Code should read like a patch cable diagram — mirrors how producers think about audio | — Pending |
 | Opinionated single-path design | Eliminates AI guesswork. One way to declare a parameter, one way to route audio, one way to structure a plugin | — Pending |
+| Strict TDD throughout | Compiler layers have perfect input/output contracts — ideal TDD candidates. Tests prevent regression as language evolves, and give Claude instant verification that changes are correct | — Pending |
 
 ---
 *Last updated: 2026-02-17 after initialization*
