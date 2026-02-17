@@ -1,0 +1,73 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 258
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "GainPlugin",
+                name_span: 7..17,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 22..34,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 37..50,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    SampleRate(
+                        SampleRateRef {
+                            span: 53..64,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..66,
+                audio_context: Unknown,
+            },
+        ),
+        Test(
+            TestDecl {
+                name: "gain_impulse",
+                name_span: 73..85,
+                signal: Impulse,
+                assertions: [
+                    SignalNonzero {
+                        expected: true,
+                        span: 114..128,
+                    },
+                    NoDenormals {
+                        span: 138..150,
+                    },
+                ],
+                span: 68..152,
+            },
+        ),
+        Test(
+            TestDecl {
+                name: "gain_silence",
+                name_span: 159..171,
+                signal: Silence,
+                assertions: [
+                    SignalNonzero {
+                        expected: false,
+                        span: 200..222,
+                    },
+                    NoDenormals {
+                        span: 232..244,
+                    },
+                ],
+                span: 154..246,
+            },
+        ),
+    ],
+}

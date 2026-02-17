@@ -2,10 +2,14 @@
 //
 // Public API:
 //   parse(tokens, src) → (Option<Ast>, DiagnosticBag)
-//   Ast, PluginDecl, PluginBody, IoDecl, IoKind, SampleRateRef, AudioContext
+//   Ast, TopLevelItem, PluginDecl, PluginBody, IoDecl, IoKind, SampleRateRef, AudioContext
+//   TestDecl, TestSignal, TestAssertion
 
 mod ast;
 mod parser;
 
-pub use ast::{Ast, AudioContext, IoDecl, IoKind, PluginBody, PluginDecl, SampleRateRef};
+pub use ast::{
+    Ast, AudioContext, IoDecl, IoKind, PluginBody, PluginDecl, SampleRateRef,
+    TestAssertion, TestDecl, TestSignal, TopLevelItem,
+};
 pub use parser::parse;

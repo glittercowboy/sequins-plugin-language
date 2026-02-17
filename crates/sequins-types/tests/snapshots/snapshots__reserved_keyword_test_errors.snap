@@ -1,27 +1,19 @@
 ---
 source: crates/sequins-types/tests/snapshots.rs
+assertion_line: 171
 expression: render_errors(&bag)
 ---
 Object {
     "diagnostics": Array [
         Object {
-            "code": String("E0407"),
-            "hint": String("'test' is recognized Sequins syntax but not supported until Phase 3"),
-            "message": String("'test' is not supported in Phase 1"),
-            "phase": String("TypeChecker"),
-            "severity": String("Error"),
-            "span_end": Number(51),
-            "span_start": Number(47),
-        },
-        Object {
             "code": String("E0102"),
             "hint": String("Add '}' to close the plugin block (error near line 4)"),
-            "message": String("Expected '}' to close plugin block, found ''test' (reserved)'"),
+            "message": String("Expected '}' to close plugin block, found ''test''"),
             "phase": String("Parser"),
             "severity": String("Error"),
             "span_end": Number(51),
             "span_start": Number(47),
         },
     ],
-    "error_count": Number(2),
+    "error_count": Number(1),
 }

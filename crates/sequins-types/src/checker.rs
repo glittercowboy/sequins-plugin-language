@@ -18,32 +18,32 @@
 //   E0404   'env' reserved — Phase 4
 //   E0405   'route' reserved — Phase 4
 //   E0406   'import' reserved — future use
-//   E0407   'test' reserved — Phase 3
 //
 // Design:
 //   - All errors are collected (no early exit) so Claude sees all issues at once
 //   - Error spans come from the AST node's span field (per RESEARCH.md Pitfall 6)
 //   - PascalCase validation auto-corrects the name for the hint
 //   - Reserved keyword scan runs on the raw token stream before parsing
+//   - test blocks are consumed by sequins-sim and passed through without type-checking
 
 use sequins_diagnostics::{DiagnosticBag, Phase};
 use sequins_lexer::{lex, lex_vec, Token};
-use sequins_parser::{parse, Ast, IoDecl, IoKind, PluginBody, PluginDecl};
+use sequins_parser::{parse, Ast, IoDecl, IoKind, PluginBody, PluginDecl, TestDecl, TopLevelItem};
 
 use crate::context::resolve_audio_context;
 
 /// The typed AST produced by the type checker.
 ///
-/// In Phase 1, the typed AST is the parsed AST with:
-///   - AudioContext markers resolved (Unknown → AudioPath or NonAudioPath)
-///   - All type checker validations passed
-///
-/// If validation fails, the DiagnosticBag contains errors but TypedAst
-/// may still be Some (partial result) for further analysis.
+/// Carries the validated plugin declaration (with AudioContext markers resolved)
+/// and any test declarations (passed through without type-checking — they are
+/// consumed by sequins-sim during `sequins test`, not by codegen).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedAst {
     /// The validated plugin declaration with resolved AudioContext markers.
     pub plugin: PluginDecl,
+    /// Test declarations from the .sqns file (zero or more).
+    /// Type checker does not validate test block contents — sequins-sim handles that.
+    pub tests: Vec<TestDecl>,
 }
 
 /// Run the full lex → parse → type-check pipeline.
@@ -104,24 +104,65 @@ pub fn check_ast(ast: Ast, src: &str, filename: &str) -> (Option<TypedAst>, Diag
 }
 
 /// Internal type check implementation — validates and resolves a parsed AST.
+///
+/// Extracts exactly one PluginDecl from ast.items (error if zero or >1).
+/// Passes TestDecl items through to TypedAst.tests without validation.
 fn check_ast_inner(
     ast: Ast,
     _src: &str,
     _filename: &str,
     bag: &mut DiagnosticBag,
 ) -> Option<TypedAst> {
-    match ast {
-        Ast::Plugin(mut plugin) => {
-            // Validate the plugin declaration
-            validate_plugin_name(&plugin, bag);
-            validate_io_declarations(&plugin, bag);
+    // Extract plugins and tests from the top-level items
+    let mut plugins: Vec<PluginDecl> = Vec::new();
+    let mut tests: Vec<TestDecl> = Vec::new();
 
-            // Resolve AudioContext markers (even if there are errors — partial info is useful)
-            resolve_audio_context(&mut plugin);
-
-            Some(TypedAst { plugin })
+    for item in ast.items {
+        match item {
+            TopLevelItem::Plugin(p) => plugins.push(p),
+            TopLevelItem::Test(t) => tests.push(t),
         }
     }
+
+    // Validate exactly one plugin
+    match plugins.len() {
+        0 => {
+            bag.error(
+                "E0300",
+                0,
+                0,
+                "No plugin declaration found",
+                "Add a plugin declaration: 'plugin PluginName { ... }'",
+                Phase::TypeChecker,
+            );
+            return None;
+        }
+        1 => {} // exactly one — correct
+        _ => {
+            // Multiple plugins — report error at the second plugin
+            let second = &plugins[1];
+            bag.error(
+                "E0300",
+                second.span.start,
+                second.span.end,
+                "Only one plugin declaration is allowed per file",
+                "Remove the duplicate plugin declaration",
+                Phase::TypeChecker,
+            );
+            // Continue with first plugin
+        }
+    }
+
+    let mut plugin = plugins.remove(0);
+
+    // Validate the plugin declaration
+    validate_plugin_name(&plugin, bag);
+    validate_io_declarations(&plugin, bag);
+
+    // Resolve AudioContext markers (even if there are errors — partial info is useful)
+    resolve_audio_context(&mut plugin);
+
+    Some(TypedAst { plugin, tests })
 }
 
 // ── Plugin name validation ─────────────────────────────────────────────────────
@@ -382,6 +423,8 @@ fn scan_reserved_keywords(src: &str, bag: &mut DiagnosticBag) {
 }
 
 /// Returns (error_code, keyword_name, phase_hint) for reserved tokens, or None for normal tokens.
+///
+/// Note: Token::Test is NOT reserved — test blocks are supported in Phase 3.
 fn reserved_keyword_info(token: &Token) -> Option<(&'static str, &'static str, &'static str)> {
     match token {
         Token::Param  => Some(("E0400", "param",  "Phase 4")),
@@ -391,7 +434,6 @@ fn reserved_keyword_info(token: &Token) -> Option<(&'static str, &'static str, &
         Token::Env    => Some(("E0404", "env",    "Phase 4")),
         Token::Route  => Some(("E0405", "route",  "Phase 4")),
         Token::Import => Some(("E0406", "import", "a future release")),
-        Token::Test   => Some(("E0407", "test",   "Phase 3")),
         _ => None,
     }
 }

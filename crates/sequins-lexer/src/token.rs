@@ -39,8 +39,13 @@ pub enum Token {
     #[token("sample_rate")]
     SampleRate,
 
+    // --- Phase 3 keywords ---
+    // test is the keyword for test block declarations
+    #[token("test")]
+    Test,
+
     // --- Reserved keywords (future phases) ---
-    // These lex successfully. The type checker emits a "not yet" error (E0400-E0407)
+    // These lex successfully. The type checker emits a "not yet" error (E0400-E0406)
     // when encountered in any position. Giving them dedicated variants enables precise
     // error messages: "'param' is Sequins syntax supported in Phase 4" instead of
     // "unexpected identifier".
@@ -65,15 +70,24 @@ pub enum Token {
     #[token("import")]
     Import,
 
-    #[token("test")]
-    Test,
-
     // --- Delimiters ---
     #[token("{")]
     LBrace,
 
     #[token("}")]
     RBrace,
+
+    #[token("[")]
+    LBracket,
+
+    #[token("]")]
+    RBracket,
+
+    #[token(",")]
+    Comma,
+
+    #[token("=")]
+    Eq,
 
     #[token(":")]
     Colon,
@@ -84,12 +98,19 @@ pub enum Token {
     #[regex(r"[A-Z][a-zA-Z0-9]*")]
     PascalIdent,
 
-    // snake_case: future param names, built-in values (e.g., "my_param", "gain_db")
+    // snake_case: test block keywords, param names, built-in values (e.g., "signal_nonzero")
     // Note: underscore-only or trailing-underscore idents are intentionally excluded
     #[regex(r"[a-z][a-z0-9_]*")]
     SnakeIdent,
 
     // --- Values ---
+    // Float literals: 1.0, 0.5, 1e-6, 1.5e-3 (used in output_matches_reference tolerance)
+    // Must be matched before Integer to avoid "1" in "1.0" tokenizing as Integer.
+    // Supports: decimal (1.0), scientific (1e-6), decimal+scientific (1.5e-3)
+    #[regex(r"[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?")]
+    #[regex(r"[0-9]+[eE][+-]?[0-9]+")]
+    Float,
+
     // Integer literals (e.g., 44100 for sample rate metadata)
     #[regex(r"[0-9]+")]
     Integer,

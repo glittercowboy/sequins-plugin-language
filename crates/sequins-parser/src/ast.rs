@@ -90,11 +90,89 @@ pub struct PluginDecl {
     pub audio_context: AudioContext,
 }
 
-/// Top-level AST variant. A Sequins file is currently always a single plugin.
+// ── Test block AST nodes ───────────────────────────────────────────────────────
+
+/// The kind of test input signal — what gets fed into the plugin under test.
 ///
-/// Defined as an enum to allow future extension (e.g., Ast::Import, Ast::TypeAlias)
-/// without breaking the match arms that already exist.
+/// `impulse`  — single-sample spike at t=0, then silence. Standard for measuring
+///              gain transfer functions (impulse response).
+/// `silence`  — all-zero signal. Verifies no self-oscillation or DC offset.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ast {
+pub enum TestSignal {
+    Impulse,
+    Silence,
+}
+
+/// A single assertion inside a `test` block.
+///
+/// Three assertion types are supported in Phase 3:
+///   - `signal_nonzero`              — output has at least one non-zero sample
+///   - `signal_nonzero = false`      — output is all zeros
+///   - `no_denormals`                — no subnormal samples in output
+///   - `output_matches_reference [...]  tolerance N` — sample-by-sample comparison
+#[derive(Debug, Clone, PartialEq)]
+pub enum TestAssertion {
+    /// `assert signal_nonzero` or `assert signal_nonzero = false`
+    SignalNonzero {
+        /// true = output should be nonzero; false = output should be all zeros
+        expected: bool,
+        span: SimpleSpan,
+    },
+    /// `assert no_denormals`
+    NoDenormals {
+        span: SimpleSpan,
+    },
+    /// `assert output_matches_reference [1.0, 0.5] tolerance 1e-6`
+    OutputMatchesReference {
+        reference: Vec<f32>,
+        tolerance: f32,
+        span: SimpleSpan,
+    },
+}
+
+/// A `test Name { ... }` declaration.
+///
+/// Lives at the top level of a .sqns file alongside the plugin declaration.
+/// The test block specifies:
+///   - A test input signal (signal impulse / signal silence)
+///   - One or more assertions against the simulation output
+///
+/// Test blocks are consumed by the `sequins test` command via sequins-sim.
+/// They are invisible to the build pipeline (codegen ignores them).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TestDecl {
+    /// Human-readable test name (e.g. "gain_unity_pass")
+    pub name: String,
+    /// Byte span of the name token only
+    pub name_span: SimpleSpan,
+    /// The input signal to use for simulation
+    pub signal: TestSignal,
+    /// Assertions to check against simulation output (may be empty)
+    pub assertions: Vec<TestAssertion>,
+    /// Byte span of the entire test declaration
+    pub span: SimpleSpan,
+}
+
+/// A top-level item in a .sqns file.
+///
+/// A Sequins file contains exactly one plugin declaration and zero or more test
+/// declarations. The type checker enforces the plugin cardinality constraint.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TopLevelItem {
     Plugin(PluginDecl),
+    Test(TestDecl),
+}
+
+/// The top-level AST produced by parsing a .sqns file.
+///
+/// Contains an ordered list of top-level items (plugins and test blocks).
+/// The type checker validates that exactly one Plugin item exists.
+///
+/// Previously `enum Ast { Plugin(PluginDecl) }` — changed to a struct with
+/// `items: Vec<TopLevelItem>` in Phase 3 to support test blocks alongside the
+/// plugin declaration. All downstream consumers extract the plugin via
+/// `items.iter().filter_map(TopLevelItem::as_plugin)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ast {
+    pub items: Vec<TopLevelItem>,
 }

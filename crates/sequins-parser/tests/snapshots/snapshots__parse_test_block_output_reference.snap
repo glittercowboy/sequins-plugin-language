@@ -1,0 +1,53 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 226
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "Gain",
+                name_span: 7..11,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 16..28,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 31..44,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..46,
+                audio_context: Unknown,
+            },
+        ),
+        Test(
+            TestDecl {
+                name: "gain_reference",
+                name_span: 53..67,
+                signal: Impulse,
+                assertions: [
+                    OutputMatchesReference {
+                        reference: [
+                            1.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                        ],
+                        tolerance: 1e-6,
+                        span: 96..156,
+                    },
+                ],
+                span: 48..158,
+            },
+        ),
+    ],
+}

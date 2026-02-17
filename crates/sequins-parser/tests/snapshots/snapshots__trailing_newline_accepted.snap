@@ -1,28 +1,33 @@
 ---
 source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 199
 expression: ast
 ---
-Plugin(
-    PluginDecl {
-        name: "Gain",
-        name_span: 7..11,
-        body: [
-            Io(
-                IoDecl {
-                    kind: Input,
-                    span: 16..28,
-                    audio_context: Unknown,
-                },
-            ),
-            Io(
-                IoDecl {
-                    kind: Output,
-                    span: 31..44,
-                    audio_context: Unknown,
-                },
-            ),
-        ],
-        span: 0..47,
-        audio_context: Unknown,
-    },
-)
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "Gain",
+                name_span: 7..11,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 16..28,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 31..44,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..47,
+                audio_context: Unknown,
+            },
+        ),
+    ],
+}
