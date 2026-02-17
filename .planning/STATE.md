@@ -5,32 +5,32 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 1 — Compiler Frontend
+**Current focus:** Phase 1 — Compiler Frontend COMPLETE. Ready for Phase 2.
 
 ## Current Position
 
 Phase: 1 of 4 (Compiler Frontend)
-Plan: 3 of 4 in current phase
-Status: In progress
-Last activity: 2026-02-17 — Plan 01-03 complete (sequins-parser with chumsky, AST, AudioContext markers, error recovery)
+Plan: 4 of 4 in current phase — PHASE COMPLETE
+Status: Phase 1 complete, ready to begin Phase 2
+Last activity: 2026-02-17 — Plan 01-04 complete (sequins-types type checker with E0300-E0407, AudioContext resolution, full pipeline)
 
-Progress: [███░░░░░░░] 18%
+Progress: [████░░░░░░] 25%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 3
-- Average duration: 4 min
-- Total execution time: ~0.2 hours
+- Total plans completed: 4
+- Average duration: 5 min
+- Total execution time: ~0.3 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 01-compiler-frontend | 3 | 13 min | 4 min |
+| 01-compiler-frontend | 4 | 20 min | 5 min |
 
 **Recent Trend:**
-- Last 5 plans: 4 min
+- Last 5 plans: 5 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -56,10 +56,13 @@ Recent decisions affecting current work:
 - [01-03]: Two-stage parse: parser_raw() returns raw spans, parse() extracts name string from src — avoids threading &str into chumsky map_with closures across 'src lifetime boundary
 - [01-03]: RichPattern::Token(maybe_ref) — chumsky 0.12 Rich errors wrap expected tokens in RichPattern enum; must pattern-match on Token variant to extract the token (no .as_ref() method)
 - [01-03]: AudioContext::Unknown initialized by parser on all AST nodes — type checker (Plan 04) resolves to AudioPath/NonAudioPath without AST restructuring (LANG-08 design-in-now)
+- [01-04]: Parser accepts SnakeIdent as plugin name so wrong-case lowercase names (gain) reach the type checker for E0300 instead of generic E0101
+- [01-04]: Reserved keyword pre-scan runs on raw token stream (lex_vec) before parsing — eliminates E0100 generic errors in favor of precise E04xx phase hints
+- [01-04]: camelCase names like myGain produce parser-level errors — lexer splits my + Gain into two tokens, known limitation documented, not worth changing locked lexer snapshots
 
 ### Pending Todos
 
-None yet.
+None.
 
 ### Blockers/Concerns
 
@@ -70,5 +73,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 01-03-PLAN.md — sequins-parser with chumsky AST, AudioContext markers, and error recovery
-Resume file: .planning/phases/01-compiler-frontend/01-04-PLAN.md
+Stopped at: Completed 01-04-PLAN.md — sequins-types type checker with AudioContext resolution, E0300-E0407 validation, full pipeline. Phase 1 complete.
+Resume file: .planning/phases/02-dsp-layer/ (Phase 2 begins next)
