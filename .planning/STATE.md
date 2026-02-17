@@ -10,27 +10,27 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 1 of 4 (Compiler Frontend)
-Plan: 2 of 4 in current phase
+Plan: 3 of 4 in current phase
 Status: In progress
-Last activity: 2026-02-17 — Plan 01-02 complete (sequins-lexer with logos + chumsky bridge)
+Last activity: 2026-02-17 — Plan 01-03 complete (sequins-parser with chumsky, AST, AudioContext markers, error recovery)
 
-Progress: [██░░░░░░░░] 12%
+Progress: [███░░░░░░░] 18%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 2
-- Average duration: 3 min
-- Total execution time: ~0.1 hours
+- Total plans completed: 3
+- Average duration: 4 min
+- Total execution time: ~0.2 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 01-compiler-frontend | 2 | 6 min | 3 min |
+| 01-compiler-frontend | 3 | 13 min | 4 min |
 
 **Recent Trend:**
-- Last 5 plans: 3 min
+- Last 5 plans: 4 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -53,6 +53,9 @@ Recent decisions affecting current work:
 - [01-02]: lex() returns impl ValueInput not a named TokenStream type alias — Stream::from_iter().map() returns MappedInput, not Stream; impl trait avoids the mismatch and matches chumsky parser bounds directly
 - [01-02]: Line comment skip uses #[logos(skip(r"//[^\n]*", allow_greedy = true))] — logos 0.16 requires allow_greedy for [^\n]* patterns; the tuple form of #[logos(skip)] enables this flag
 - [01-02]: lex_vec() separate from lex() — snapshot tests need Vec<(Token, SimpleSpan)>, production parsers need impl ValueInput; two clear-intent functions
+- [01-03]: Two-stage parse: parser_raw() returns raw spans, parse() extracts name string from src — avoids threading &str into chumsky map_with closures across 'src lifetime boundary
+- [01-03]: RichPattern::Token(maybe_ref) — chumsky 0.12 Rich errors wrap expected tokens in RichPattern enum; must pattern-match on Token variant to extract the token (no .as_ref() method)
+- [01-03]: AudioContext::Unknown initialized by parser on all AST nodes — type checker (Plan 04) resolves to AudioPath/NonAudioPath without AST restructuring (LANG-08 design-in-now)
 
 ### Pending Todos
 
@@ -67,5 +70,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Phase 2 context gathered
-Resume file: .planning/phases/02-codegen-shippable-slice/02-CONTEXT.md
+Stopped at: Completed 01-03-PLAN.md — sequins-parser with chumsky AST, AudioContext markers, and error recovery
+Resume file: .planning/phases/01-compiler-frontend/01-04-PLAN.md
