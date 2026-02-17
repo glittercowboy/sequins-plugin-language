@@ -85,5 +85,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 02-03-PLAN.md — sequins-cli with build/install commands; end-to-end GainPlugin.vst3 produced and verified
-Resume file: .planning/phases/02-codegen-shippable-slice/02-04-PLAN.md
+Stopped at: Phase 3 context gathered
+Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-CONTEXT.md
