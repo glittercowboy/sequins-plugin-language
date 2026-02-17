@@ -5,33 +5,33 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 2 — Codegen + Shippable Slice (Plan 2 of 4 complete)
+**Current focus:** Phase 2 — Codegen + Shippable Slice (Plan 3 of 4 complete)
 
 ## Current Position
 
 Phase: 2 of 4 (Codegen + Shippable Slice)
-Plan: 2 of 4 in current phase — COMPLETE
-Status: Plan 02-02 complete (sequins-codegen: emit_plugin, write_project, class ID, snapshots); Plan 02-03 (sequins-cli) next
-Last activity: 2026-02-17 — Plan 02-02 complete (sequins-codegen: emit_plugin(SfgGraph)→nih-plug Rust, write_project, 5 snapshot tests locked)
+Plan: 3 of 4 in current phase — COMPLETE
+Status: Plan 02-03 complete (sequins-cli: build/install commands, end-to-end .sqns → .vst3 bundle verified); Plan 02-04 (VST3 validation in Logic Pro) next
+Last activity: 2026-02-17 — Plan 02-03 complete (sequins build gain.sqns → GainPlugin.vst3 with ad-hoc codesign, cargo test --workspace 62 tests pass)
 
-Progress: [██████░░░░] 37%
+Progress: [███████░░░] 43%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 6
-- Average duration: 5 min
-- Total execution time: ~0.42 hours
+- Total plans completed: 7
+- Average duration: 5.9 min
+- Total execution time: ~0.58 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-compiler-frontend | 4 | 20 min | 5 min |
-| 02-codegen-shippable-slice | 2 | 8 min | 4 min |
+| 02-codegen-shippable-slice | 3 | 19 min | 6.3 min |
 
 **Recent Trend:**
-- Last 5 plans: 5 min
+- Last 5 plans: 6 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -67,7 +67,10 @@ Recent decisions affecting current work:
 - [02-02]: String template codegen (indoc::formatdoc!) preferred over quote!/syn/prettyplease — formatdoc! preserves // GENERATED: comments which prettyplease strips
 - [02-02]: emit_plugin() and write_project() do NOT run rustfmt — separation of concerns; CLI (Plan 02-03) is responsible for formatting
 - [02-02]: DefaultHasher two-pass for VST3 class ID (deterministic, no external dep); Phase 3+ should switch to stable hash (FNV-1a/SHA-256)
-- [02-02]: nih-plug pinned to rev 7ec69d0 in generated Cargo.toml — explicit SHA prevents silent API drift; update intentionally
+- [02-03]: cargo xtask alias in .cargo/config.toml is required in generated project — cargo has no built-in xtask subcommand; the alias is `run --package xtask --`
+- [02-03]: nih-plug rev updated to verified HEAD 28b149ec — research-phase placeholder 7ec69d0 was not a real commit
+- [02-03]: bundler.toml uses [crate_name] table syntax (not [package.metadata.bundler]) — nih_plug_xtask parses it as HashMap<crate_name, PackageConfig>; correct format gives PascalCase bundle name
+- [02-03]: nih-plug chdir_workspace_root finds leftmost ancestor with Cargo.toml — generated project must be outside Sequins source tree; this is the natural case for real users
 
 ### Pending Todos
 
@@ -75,12 +78,12 @@ None.
 
 ### Blockers/Concerns
 
-- macOS code signing on Apple Silicon: unsigned plugins may silently fail to load in Logic Pro. Research exact signing requirements (ad-hoc vs. development certificate) before Phase 2 VST3 validation plan begins.
+- macOS code signing on Apple Silicon: ad-hoc signing IS applied (codesign -f -s -). PARTIALLY RESOLVED — ad-hoc sign works for development. Logic Pro loading still needs validation in Plan 02-04.
 - chumsky 1.0-alpha stability: RESOLVED — using chumsky 0.12.0 stable (not alpha). Workspace pinned. No ongoing concern.
-- nih-plug git dependency: no crates.io semver pinning. Lock exact commit SHA in Cargo.lock and update intentionally.
+- nih-plug git dependency: RESOLVED for Phase 2 — pinned to rev 28b149ec (verified). Update intentionally via template change.
 
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 02-02-PLAN.md — sequins-codegen with emit_plugin(SfgGraph)→nih-plug Rust, write_project, plugin_class_id, 5 snapshot tests locked
-Resume file: .planning/phases/02-codegen-shippable-slice/02-03-PLAN.md
+Stopped at: Completed 02-03-PLAN.md — sequins-cli with build/install commands; end-to-end GainPlugin.vst3 produced and verified
+Resume file: .planning/phases/02-codegen-shippable-slice/02-04-PLAN.md
