@@ -36,7 +36,10 @@
   1. `sequins build` on existing `gain.sqns` and `osc_adsr.sqns` produces byte-identical output after all IR refactor changes (QUAL-01 regression guard is live)
   2. A plugin with two filters of the same type in one process block compiles without state field name collision (state fields are `n0_biquad_x1_l`, `n1_biquad_x1_l`, not flat `biquad_x1_l`)
   3. All existing snapshot tests pass green after the named-bus codegen refactor with no accepted diffs
-**Plans**: TBD
+**Plans:** 2 plans
+Plans:
+- [ ] 06-01-PLAN.md — Regression guard (QUAL-01 fixture snapshots) + indexed schedule API
+- [ ] 06-02-PLAN.md — State field indexing, named-bus signal variables, two-filter collision test
 
 ### Phase 7: Parallel Routing and Signal Math
 **Goal**: Users can split an audio signal into parallel paths, merge them back, apply signal math operations, and get correct dry/wet behavior at 0% and 100%. CLAP format is produced alongside VST3 on every build.
@@ -93,7 +96,7 @@
 | 3. Signal Flow Graph + DSP Simulation | v1.0 | 3/3 | Complete | 2026-02-17 |
 | 4. DSP Stdlib + Reference Plugin | v1.0 | 4/4 | Complete | 2026-02-17 |
 | 5. Verification + Documentation Cleanup | v1.0 | 1/1 | Complete | 2026-02-17 |
-| 6. IR Foundation and Codegen Refactor | v1.1 | 0/? | Not started | - |
+| 6. IR Foundation and Codegen Refactor | v1.1 | 0/2 | Planned | - |
 | 7. Parallel Routing and Signal Math | v1.1 | 0/? | Not started | - |
 | 8. Feedback Mechanism | v1.1 | 0/? | Not started | - |
 | 9. DSP Primitives, raw_dsp, RT-Safety, AU, Latency | v1.1 | 0/? | Not started | - |
