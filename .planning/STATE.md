@@ -9,12 +9,12 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 
 ## Current Position
 
-Phase: 4 of 4 (DSP Stdlib + Reference Plugin) — IN PROGRESS
-Plan: 4 of 4 in current phase — TASK 1 COMPLETE, AWAITING LOGIC PRO VALIDATION (Task 2 checkpoint)
-Status: Phase 04 plan 04 Task 1 complete — SequinsDelay.vst3 built and installed, pluginval strictness 5 passed; awaiting Lex to validate in Logic Pro
-Last activity: 2026-02-17 — Plan 04-04 Task 1 complete (stereo_delay.sqns written, gain(param) fix, DSP state fields, initialize(), buffer write-back; 1b54a17)
+Phase: 4 of 4 (DSP Stdlib + Reference Plugin) — COMPLETE
+Plan: 4 of 4 in current phase — COMPLETE
+Status: Phase 04 complete — all 4 plans done. SequinsDelay.vst3 validated in Logic Pro. Sequins v1 language complete.
+Last activity: 2026-02-17 — Plan 04-04 complete (Logic Pro validation approved; mix knob limitation documented as known v1.1 scope item)
 
-Progress: [████████████████████] 97%
+Progress: [████████████████████] 100%
 
 ## Performance Metrics
 
@@ -30,7 +30,7 @@ Progress: [████████████████████] 97%
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
 | 03-signal-flow-graph-dsp-simulation | 3 of 3 | ~34 min | 11.3 min |
-| 04-dsp-stdlib-reference-plugin | 4 of 4 (Task 1 done) | ~53 min | 13.3 min |
+| 04-dsp-stdlib-reference-plugin | 4 of 4 | ~53 min | 13.3 min |
 
 **Recent Trend:**
 - Last 5 plans: 12 min
@@ -124,5 +124,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: 04-04-PLAN.md Task 1 complete (stereo_delay.sqns built, installed, pluginval OK) — awaiting checkpoint:human-verify Task 2 (Logic Pro validation)
-Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-04-PLAN.md (Task 2 — Logic Pro validation)
+Stopped at: Completed 04-04-PLAN.md — all phases done
+Resume file: N/A — project complete

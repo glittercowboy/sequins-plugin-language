@@ -75,7 +75,7 @@ completed: 2026-02-17
 - **Duration:** 7 min
 - **Started:** 2026-02-17T20:57:24Z
 - **Completed:** 2026-02-17T21:04:54Z
-- **Tasks:** 1 of 2 (Task 2 awaits Logic Pro validation — human checkpoint)
+- **Tasks:** 2 of 2 (complete)
 - **Files modified:** 8
 
 ## Accomplishments
@@ -90,6 +90,7 @@ completed: 2026-02-17
 ## Task Commits
 
 1. **Task 1: Write SequinsDelay.sqns and build to VST3** - `1b54a17` (feat)
+2. **Task 2: Validate SequinsDelay in Logic Pro** - approved 2026-02-17 (human checkpoint)
 
 ## Files Created/Modified
 
@@ -150,11 +151,20 @@ completed: 2026-02-17
 
 - `signal_nonzero` assertion in test block: with a 400ms delay and 64-sample sim window, the output is all-zero (delay hasn't fired yet). Changed to `signal_nonzero = false` — this is the correct assertion for a plugin where signal appears after the delay time.
 
+## Logic Pro Validation Result
+
+**Status: APPROVED** — 2026-02-17
+
+All 4 DAW-visible params (time/ms, feedback, cutoff/Hz, mix) present and automatable. Delay processing, LP filter, and plugin load confirmed working.
+
+**Known limitation (v1.1):** The `mix` param does not behave as a true dry/wet knob — at 0% the output is fully muted rather than passing dry signal through. This is expected given the current architecture: `gain(mix)` applies the parameter as a straight multiplier on the wet signal chain with no parallel dry path. True dry/wet requires split syntax (a parallel dry lane + wet lane merged at output) which is deferred to v1.1. This is not a bug — it is the correct behavior for a single-chain gain node. Documented as a v1.1 scope item.
+
 ## Next Phase Readiness
 
-- SequinsDelay.vst3 is installed and passes pluginval — ready for Logic Pro validation (Task 2 checkpoint)
+- SequinsDelay.vst3 validated in Logic Pro — phase 4 complete
 - The Sequins v1 language is complete: params, filter, delay, gain (both literal and param-driven), -> chain routing all work end-to-end
 - v1.1 extensions (split/mix syntax, channel routing, ping-pong delay) are deferred and documented in PLAN.md
+- Known limitation carried forward: mix param as dry/wet requires v1.1 split syntax
 
 ---
 *Phase: 04-dsp-stdlib-reference-plugin*
