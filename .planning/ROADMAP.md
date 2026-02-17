@@ -29,13 +29,13 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. The type checker enforces one canonical form for each construct — two semantically equivalent but syntactically different programs cannot both parse successfully
   4. The AST's type system reserves RT-safety zones (audio-path context markers on relevant nodes) without enforcing them yet
   5. Every lexer, parser, and type checker layer has a passing TDD test suite — snapshot tests cover token streams, AST shapes, and error message output
-**Plans**: TBD
+**Plans**: 4 plans
 
 Plans:
-- [ ] 01-01: Cargo workspace scaffolding (sequins-diagnostics, sequins-lexer, sequins-parser, sequins-types crates) with CI
-- [ ] 01-02: Lexer (logos) — tokenizes all Phase 1 syntax with Span propagation through all crates
-- [ ] 01-03: Parser (chumsky) — plugin block, I/O declaration, sample rate; produces typed AST; error recovery
-- [ ] 01-04: Type checker — validates Phase 1 constructs, marks audio-path context nodes in AST, enforces single canonical form
+- [ ] 01-01-PLAN.md — Cargo workspace scaffolding + diagnostics infrastructure (DiagnosticBag, ariadne rendering, JSON output, CI)
+- [ ] 01-02-PLAN.md — Lexer (logos) — tokenizes all Phase 1 syntax with newline-as-token semantics and logos→chumsky bridge [TDD]
+- [ ] 01-03-PLAN.md — Parser (chumsky) — plugin block, I/O declaration, sample_rate; AST with AudioContext markers; error recovery [TDD]
+- [ ] 01-04-PLAN.md — Type checker — validates constructs, resolves AudioContext, enforces PascalCase + canonical form, reserved keyword "not yet" errors [TDD]
 
 ### Phase 2: Codegen + Shippable Slice
 **Goal**: A minimal Sequins file compiles to a VST3 bundle that loads in Logic Pro and processes audio
