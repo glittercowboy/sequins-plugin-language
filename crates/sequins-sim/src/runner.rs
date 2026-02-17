@@ -7,10 +7,16 @@
 //   4. Timing and result collection
 //
 // run_tests() is the main entry point called by the CLI test subcommand.
+// It uses N_SAMPLES (64) samples per test case — enough to capture the
+// impulse response of a gain node while keeping the suite fast.
+
+use std::time::Instant;
 
 use serde::Serialize;
 
-use crate::assertions::{AssertionKind, AssertionResult};
+use crate::assertions::{AssertionKind, AssertionResult, check_no_denormals, check_output_matches_reference, check_signal_nonzero};
+use crate::interpreter::{SfgInterpreter, N_SAMPLES};
+use crate::signals::{impulse, silence};
 
 /// The kind of test signal to use as simulation input.
 #[derive(Debug, Clone)]
@@ -70,8 +76,57 @@ pub struct TestSuiteResult {
 ///
 /// Times the entire suite and returns TestSuiteResult.
 pub fn run_tests(
-    _graph: &sequins_ir::graph::SfgGraph,
-    _tests: &[TestCase],
+    graph: &sequins_ir::graph::SfgGraph,
+    tests: &[TestCase],
 ) -> TestSuiteResult {
-    todo!("implement run_tests")
+    let suite_start = Instant::now();
+    let interpreter = SfgInterpreter::new();
+    let mut results = Vec::with_capacity(tests.len());
+
+    for test in tests {
+        // 1. Generate the test signal.
+        let input = match test.signal {
+            SignalKind::Impulse => impulse(N_SAMPLES),
+            SignalKind::Silence => silence(N_SAMPLES),
+        };
+
+        // 2. Simulate the SFG.
+        let output = interpreter.simulate(graph, &input);
+
+        // 3. Check all assertions against the simulation output.
+        let assertion_results: Vec<AssertionResult> = test
+            .assertions
+            .iter()
+            .map(|kind| match kind {
+                AssertionKind::SignalNonzero { expected } => {
+                    check_signal_nonzero(&output, *expected)
+                }
+                AssertionKind::NoDenormals => check_no_denormals(&output),
+                AssertionKind::OutputMatchesReference { reference, tolerance } => {
+                    check_output_matches_reference(&output, reference, *tolerance)
+                }
+            })
+            .collect();
+
+        // 4. A test case passes only if ALL assertions pass.
+        let passed = assertion_results.iter().all(|r| r.passed);
+
+        results.push(TestResult {
+            name: test.name.clone(),
+            passed,
+            assertion_results,
+        });
+    }
+
+    let elapsed_ms = suite_start.elapsed().as_millis() as u64;
+    let passed_count = results.iter().filter(|r| r.passed).count();
+    let failed_count = results.len() - passed_count;
+
+    TestSuiteResult {
+        total: results.len(),
+        passed: passed_count,
+        failed: failed_count,
+        elapsed_ms,
+        results,
+    }
 }

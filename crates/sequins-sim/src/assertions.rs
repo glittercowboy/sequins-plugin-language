@@ -56,28 +56,89 @@ pub struct FailureDetail {
 /// If `expected = true`: passes when at least one sample is != 0.0.
 /// If `expected = false`: passes when all samples are == 0.0.
 ///
-/// On failure, reports the first contradicting sample index.
-pub fn check_signal_nonzero(_output: &[f32], _expected: bool) -> AssertionResult {
-    todo!("implement check_signal_nonzero")
+/// On failure, reports sample_index=0 and the expectation in FailureDetail.
+pub fn check_signal_nonzero(output: &[f32], expected: bool) -> AssertionResult {
+    let is_nonzero = output.iter().any(|&s| s != 0.0);
+
+    let passed = is_nonzero == expected;
+
+    let failure_detail = if !passed {
+        Some(FailureDetail {
+            sample_index: 0,
+            expected: if expected { 1.0 } else { 0.0 },
+            actual: output.first().copied().unwrap_or(0.0),
+            tolerance: 0.0,
+        })
+    } else {
+        None
+    };
+
+    AssertionResult {
+        kind_name: "signal_nonzero".to_string(),
+        passed,
+        failure_detail,
+    }
 }
 
 /// Check that no output sample is subnormal (denormal).
 ///
 /// Uses `f32::is_subnormal()` — stable since Rust 1.53.
 /// On failure, reports the first subnormal sample index.
-pub fn check_no_denormals(_output: &[f32]) -> AssertionResult {
-    todo!("implement check_no_denormals")
+pub fn check_no_denormals(output: &[f32]) -> AssertionResult {
+    let first_subnormal = output
+        .iter()
+        .enumerate()
+        .find(|(_, &s)| s.is_subnormal());
+
+    match first_subnormal {
+        None => AssertionResult {
+            kind_name: "no_denormals".to_string(),
+            passed: true,
+            failure_detail: None,
+        },
+        Some((index, &actual)) => AssertionResult {
+            kind_name: "no_denormals".to_string(),
+            passed: false,
+            failure_detail: Some(FailureDetail {
+                sample_index: index,
+                expected: 0.0,
+                actual,
+                tolerance: 0.0,
+            }),
+        },
+    }
 }
 
 /// Compare output against a reference array within tolerance.
 ///
 /// Compares element-by-element: |output[i] - reference[i]| <= tolerance.
 /// Fails at the first divergent sample and reports the expected/actual values.
-/// Default tolerance is 1e-6.
 pub fn check_output_matches_reference(
-    _output: &[f32],
-    _reference: &[f32],
-    _tolerance: f32,
+    output: &[f32],
+    reference: &[f32],
+    tolerance: f32,
 ) -> AssertionResult {
-    todo!("implement check_output_matches_reference")
+    let compare_len = output.len().min(reference.len());
+
+    let first_mismatch = (0..compare_len).find(|&i| {
+        (output[i] - reference[i]).abs() > tolerance
+    });
+
+    match first_mismatch {
+        None => AssertionResult {
+            kind_name: "output_matches_reference".to_string(),
+            passed: true,
+            failure_detail: None,
+        },
+        Some(index) => AssertionResult {
+            kind_name: "output_matches_reference".to_string(),
+            passed: false,
+            failure_detail: Some(FailureDetail {
+                sample_index: index,
+                expected: reference[index],
+                actual: output[index],
+                tolerance,
+            }),
+        },
+    }
 }

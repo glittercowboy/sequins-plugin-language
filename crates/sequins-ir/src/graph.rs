@@ -98,6 +98,28 @@ impl SfgGraph {
             ),
         }
     }
+
+    /// Returns the SfgNode data for each node in topological order.
+    ///
+    /// This is the external-crate-accessible counterpart to schedule(): it exposes
+    /// the node data (SfgNode variants) in topological order without leaking the
+    /// petgraph NodeIndex internals.
+    ///
+    /// Used by the simulation backend (sequins-sim) to map SfgNode variants to
+    /// fundsp AudioUnit instances in the correct evaluation order.
+    ///
+    /// # Panics
+    /// Panics if the graph contains a cycle (see schedule()).
+    pub fn schedule_nodes(&self) -> Vec<&SfgNode> {
+        self.schedule()
+            .into_iter()
+            .map(|idx| {
+                self.dag
+                    .node_weight(idx)
+                    .expect("schedule() returned an invalid NodeIndex — this is a bug in sequins-ir")
+            })
+            .collect()
+    }
 }
 
 // NOTE: SfgGraph no longer derives Serialize because StableDiGraph does not

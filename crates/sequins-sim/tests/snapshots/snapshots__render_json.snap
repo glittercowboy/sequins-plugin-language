@@ -1,0 +1,23 @@
+---
+source: crates/sequins-sim/tests/snapshots.rs
+expression: json_str
+---
+{
+  "total": 1,
+  "passed": 1,
+  "failed": 0,
+  "elapsed_ms": 0,
+  "results": [
+    {
+      "name": "reference_match",
+      "passed": true,
+      "assertion_results": [
+        {
+          "kind_name": "output_matches_reference",
+          "passed": true,
+          "failure_detail": null
+        }
+      ]
+    }
+  ]
+}

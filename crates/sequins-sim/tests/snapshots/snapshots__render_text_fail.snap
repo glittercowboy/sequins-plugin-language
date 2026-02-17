@@ -1,0 +1,10 @@
+---
+source: crates/sequins-sim/tests/snapshots.rs
+expression: text
+---
+1/2 tests passed (0ms)
+
+  ✗ silence_wrong_nonzero
+    signal_nonzero failed at sample 0
+    expected: 1.000000
+    actual:   0.000000
