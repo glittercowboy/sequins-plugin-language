@@ -44,11 +44,22 @@ pub enum Token {
     #[token("test")]
     Test,
 
-    // --- Reserved keywords (future phases) ---
-    // These lex successfully. The type checker emits a "not yet" error (E0400-E0406)
-    // when encountered in any position. Giving them dedicated variants enables precise
-    // error messages: "'param' is Sequins syntax supported in Phase 4" instead of
-    // "unexpected identifier".
+    // --- Phase 4 block keywords ---
+    // These introduce the params and process blocks in Phase 4 grammar.
+    #[token("process")]
+    Process,
+
+    #[token("params")]
+    Params,
+
+    // let keyword for named bus bindings: `let dry = input`
+    #[token("let")]
+    Let,
+
+    // --- Active keywords (Phase 4) ---
+    // Previously reserved — now fully active in Phase 4 grammar.
+    // param/filter/delay/osc/env are parsed in process and params blocks.
+    // route and import remain reserved (future phases).
     #[token("param")]
     Param,
 
@@ -64,11 +75,27 @@ pub enum Token {
     #[token("env")]
     Env,
 
+    // --- Still reserved keywords (future phases) ---
+    // These lex successfully but are not yet active grammar.
     #[token("route")]
     Route,
 
     #[token("import")]
     Import,
+
+    // --- Phase 4 routing operator ---
+    // Arrow `->` is the signal routing operator: `input -> gain(0.5) -> output`.
+    // Must be placed before any single-char rules that could conflict.
+    // There is no minus token in Sequins (all parameter values are non-negative),
+    // so `->` is unambiguous with `-` + `>`.
+    #[token("->")]
+    Arrow,
+
+    // --- Phase 4 range operator ---
+    // DotDot `..` is used in range syntax: `[20..20000]`.
+    // Must be placed BEFORE Dot so logos matches `..` over two consecutive `.`.
+    #[token("..")]
+    DotDot,
 
     // --- Delimiters ---
     #[token("{")]
@@ -83,6 +110,13 @@ pub enum Token {
     #[token("]")]
     RBracket,
 
+    // Parentheses for DSP primitive arguments: `gain(0.5)`, `filter lp(freq: cutoff)`
+    #[token("(")]
+    LParen,
+
+    #[token(")")]
+    RParen,
+
     #[token(",")]
     Comma,
 
@@ -92,9 +126,14 @@ pub enum Token {
     #[token(":")]
     Colon,
 
+    // Dot for channel access: `input.left`, `input.right`
+    // Placed AFTER DotDot so `..` matches as DotDot, not two Dots.
+    #[token(".")]
+    Dot,
+
     // --- Identifiers ---
     // logos matches longer/literal patterns first, so keywords above win over these regexes.
-    // PascalCase: plugin names (e.g., "Gain", "MyEQ")
+    // PascalCase: plugin names (e.g., "Gain", "MyEQ"), also unit types like "Hz"
     #[regex(r"[A-Z][a-zA-Z0-9]*")]
     PascalIdent,
 
@@ -107,7 +146,11 @@ pub enum Token {
     // Float literals: 1.0, 0.5, 1e-6, 1.5e-3 (used in output_matches_reference tolerance)
     // Must be matched before Integer to avoid "1" in "1.0" tokenizing as Integer.
     // Supports: decimal (1.0), scientific (1e-6), decimal+scientific (1.5e-3)
-    #[regex(r"[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?")]
+    //
+    // NOTE: requires at least one digit AFTER the decimal point ([0-9]+)
+    // so that "20..20000" lexes as Integer DotDot Integer (not Float("20.") Dot Integer).
+    // This means bare trailing floats like "20." are NOT valid — use "20.0" instead.
+    #[regex(r"[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?")]
     #[regex(r"[0-9]+[eE][+-]?[0-9]+")]
     Float,
 

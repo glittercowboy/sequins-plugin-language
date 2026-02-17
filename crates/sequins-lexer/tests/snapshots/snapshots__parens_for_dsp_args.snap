@@ -1,0 +1,22 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+expression: tokens
+---
+[
+    (
+        SnakeIdent,
+        0..4,
+    ),
+    (
+        LParen,
+        4..5,
+    ),
+    (
+        Float,
+        5..8,
+    ),
+    (
+        RParen,
+        8..9,
+    ),
+]

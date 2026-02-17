@@ -297,6 +297,26 @@ fn token_display(tok: &Token) -> String {
         Token::Output => "'output'".to_string(),
         Token::Stereo => "'stereo'".to_string(),
         Token::SampleRate => "'sample_rate'".to_string(),
+        // Phase 4 block keywords
+        Token::Process => "'process'".to_string(),
+        Token::Params => "'params'".to_string(),
+        Token::Let => "'let'".to_string(),
+        // Phase 4 active keywords (no longer reserved)
+        Token::Param => "'param'".to_string(),
+        Token::Filter => "'filter'".to_string(),
+        Token::Delay => "'delay'".to_string(),
+        Token::Osc => "'osc'".to_string(),
+        Token::Env => "'env'".to_string(),
+        // Still reserved
+        Token::Route => "'route' (reserved)".to_string(),
+        Token::Import => "'import' (reserved)".to_string(),
+        // Phase 4 operators and punctuation
+        Token::Arrow => "'->'".to_string(),
+        Token::DotDot => "'..'".to_string(),
+        Token::Dot => "'.'".to_string(),
+        Token::LParen => "'('".to_string(),
+        Token::RParen => "')'".to_string(),
+        // Existing delimiters
         Token::LBrace => "'{'".to_string(),
         Token::RBrace => "'}'".to_string(),
         Token::LBracket => "'['".to_string(),
@@ -311,13 +331,6 @@ fn token_display(tok: &Token) -> String {
         Token::Float => "float literal".to_string(),
         Token::StringLit => "string literal".to_string(),
         Token::Error => "unrecognized character".to_string(),
-        Token::Param => "'param' (reserved)".to_string(),
-        Token::Filter => "'filter' (reserved)".to_string(),
-        Token::Delay => "'delay' (reserved)".to_string(),
-        Token::Osc => "'osc' (reserved)".to_string(),
-        Token::Env => "'env' (reserved)".to_string(),
-        Token::Route => "'route' (reserved)".to_string(),
-        Token::Import => "'import' (reserved)".to_string(),
     }
 }
 

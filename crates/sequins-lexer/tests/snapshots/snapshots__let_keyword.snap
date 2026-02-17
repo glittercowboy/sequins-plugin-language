@@ -1,0 +1,10 @@
+---
+source: crates/sequins-lexer/tests/snapshots.rs
+expression: tokens
+---
+[
+    (
+        Let,
+        0..3,
+    ),
+]

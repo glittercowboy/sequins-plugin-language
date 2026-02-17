@@ -103,3 +103,61 @@ fn test_sample_rate_is_keyword() {
     let tokens = lex_vec("sample_rate");
     insta::assert_debug_snapshot!(tokens);
 }
+
+// ─── Phase 4 token tests ─────────────────────────────────────────────────────
+
+// --- Test 14: Arrow `->` lexes as Token::Arrow distinct from minus and greater-than ---
+#[test]
+fn test_arrow_token() {
+    let tokens = lex_vec("->");
+    insta::assert_debug_snapshot!(tokens);
+}
+
+// --- Test 15: Arrow in routing context: `input -> output` ---
+#[test]
+fn test_arrow_in_routing_context() {
+    let tokens = lex_vec("input -> output");
+    insta::assert_debug_snapshot!(tokens);
+}
+
+// --- Test 16: DotDot `..` in range syntax: `20..20000` ---
+#[test]
+fn test_dotdot_in_range() {
+    let tokens = lex_vec("[20..20000]");
+    insta::assert_debug_snapshot!(tokens);
+}
+
+// --- Test 17: Dot `.` for channel access: `input.left` ---
+#[test]
+fn test_dot_channel_access() {
+    let tokens = lex_vec("input.left");
+    insta::assert_debug_snapshot!(tokens);
+}
+
+// --- Test 18: LParen and RParen for DSP primitive arguments ---
+#[test]
+fn test_parens_for_dsp_args() {
+    let tokens = lex_vec("gain(0.5)");
+    insta::assert_debug_snapshot!(tokens);
+}
+
+// --- Test 19: process keyword lexes as Token::Process ---
+#[test]
+fn test_process_keyword() {
+    let tokens = lex_vec("process");
+    insta::assert_debug_snapshot!(tokens);
+}
+
+// --- Test 20: params keyword lexes as Token::Params ---
+#[test]
+fn test_params_keyword() {
+    let tokens = lex_vec("params");
+    insta::assert_debug_snapshot!(tokens);
+}
+
+// --- Test 21: let keyword lexes as Token::Let ---
+#[test]
+fn test_let_keyword() {
+    let tokens = lex_vec("let");
+    insta::assert_debug_snapshot!(tokens);
+}

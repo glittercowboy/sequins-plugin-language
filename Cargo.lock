@@ -778,6 +778,8 @@ dependencies = [
  "sequins-codegen",
  "sequins-diagnostics",
  "sequins-ir",
+ "sequins-parser",
+ "sequins-sim",
  "sequins-types",
 ]
 
