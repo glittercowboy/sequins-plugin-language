@@ -19,6 +19,7 @@
 
 use petgraph::graph::NodeIndex;
 use petgraph::stable_graph::StableDiGraph;
+use petgraph::visit::EdgeRef;
 
 use crate::node::{GainNode, IrParamDecl, SfgNode};
 
@@ -156,6 +157,28 @@ impl SfgGraph {
                     .expect("schedule() returned an invalid NodeIndex — this is a bug in sequins-ir")
             })
             .collect()
+    }
+
+    /// Returns the predecessor NodeIndex values for the given node index.
+    ///
+    /// In the SFG DAG, edges are directed source → sink (signal flows along edges).
+    /// Predecessors of a node are those nodes that produce signal feeding into it.
+    ///
+    /// This is used by the simulation backend to gather input signals from predecessor
+    /// nodes when evaluating a node in topological order.
+    pub fn predecessors(&self, idx: NodeIndex) -> Vec<NodeIndex> {
+        self.dag
+            .edges_directed(idx, petgraph::Direction::Incoming)
+            .map(|edge| edge.source())
+            .collect()
+    }
+
+    /// Returns the SfgNode for the given NodeIndex, if it exists.
+    ///
+    /// Used by the simulation backend together with `schedule()` and `predecessors()` to
+    /// implement multi-node signal routing without leaking petgraph internals.
+    pub fn node_data(&self, idx: NodeIndex) -> Option<&SfgNode> {
+        self.dag.node_weight(idx)
     }
 }
 

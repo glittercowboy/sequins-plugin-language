@@ -21,6 +21,10 @@ pub mod lower;
 pub mod node;
 pub mod validate;
 
+// Re-export petgraph NodeIndex so external crates (sequins-sim) can use
+// schedule() and predecessors() without a direct petgraph dependency.
+pub use petgraph::graph::NodeIndex;
+
 pub use graph::SfgGraph;
 pub use lower::{derive_display_name, lower};
 pub use node::{

@@ -4,29 +4,52 @@
 // fundsp's AudioUnit trait. This is the reference implementation for verifying
 // DSP math correctness before loading the plugin in a DAW.
 //
-// Architecture:
+// Architecture (Phase 4 multi-node model):
 //   - SfgInterpreter::simulate(graph, input) is the primary entry point
-//   - Each SfgNode::Gain is mapped to a fundsp mul() AudioUnit (from prelude32)
-//   - SfgNode::Output is a pass-through (collects the final output)
-//   - Processing follows schedule_nodes() topological order from sequins-ir
-//   - Fixed sample rate: 44100.0 Hz
+//   - Each SfgNode variant is mapped to a fundsp AudioUnit or custom DSP struct
+//   - Processing follows schedule() topological order from sequins-ir
+//   - Multi-node signal routing: signals: HashMap<NodeIndex, Vec<f32>>
+//   - The Output node's signal is the final result
 //
-// Gain values:
-//   Phase 3 GainNode has param_name but no runtime value (Phase 4 adds param syntax).
-//   The default gain is 1.0 (unity). Use with_gain() to override for tests.
+// Phase 4 DSP primitives:
+//   - SfgNode::Input → pass-through from input buffer
+//   - SfgNode::Gain  → fundsp mul(gain_value) — unchanged from Phase 3
+//   - SfgNode::Filter → fundsp lowpass_hz/highpass_hz/bandpass_hz/notch_hz
+//   - SfgNode::Delay  → custom DelayBuffer ring buffer struct
+//   - SfgNode::Oscillator → fundsp sine_hz/saw_hz/square_hz/triangle_hz
+//   - SfgNode::Envelope → fundsp adsr_live with gate signal
+//
+// Param value injection:
+//   SfgInterpreter supports param_values: HashMap<String, f32> for overriding
+//   named parameter values. Use with_param("freq", 1000.0) builder pattern.
+//
+// Multi-node signal routing:
+//   For each node in topological order, gather input signals from predecessor nodes
+//   (via graph.predecessors(idx)), process the node's DSP, and store output in
+//   signals: HashMap<NodeIndex, Vec<f32>>.
+//
+// Backward compatibility:
+//   The existing with_gain() method is preserved. For gain-only graphs (no process block),
+//   the single Gain node uses gain_override (or 1.0) as before.
+//
+// Fixed sample rate: 44100.0 Hz
 //
 // fundsp note:
-//   - Use `fundsp::prelude32::mul(gain: f32)` — prelude32 operates entirely in f32.
-//   - An<X: AudioNode + Sync + Send> implements AudioUnit via blanket impl in audiounit.rs.
-//   - Box::new(mul(gain_value)) gives Box<dyn AudioUnit> for runtime polymorphism.
-//   - tick(&[f32], &mut [f32]) is the object-safe slice-based API used here.
+//   - Use `fundsp::prelude32::*` — prelude32 operates entirely in f32
+//   - An<X: AudioNode + Sync + Send> implements AudioUnit via blanket impl
+//   - Box::new(unit) gives Box<dyn AudioUnit> for runtime polymorphism
+//   - tick(&[f32], &mut [f32]) is the object-safe slice-based API
+
+use std::collections::HashMap;
 
 use fundsp::prelude32::*;
 use sequins_ir::graph::SfgGraph;
-use sequins_ir::node::SfgNode;
+use sequins_ir::node::{FilterMode, SfgNode, Waveform};
+use sequins_ir::NodeIndex;
 
 /// Fixed simulation sample rate in Hz.
 const SAMPLE_RATE: f64 = 44100.0;
+const SAMPLE_RATE_F32: f32 = 44100.0;
 
 /// Default number of output samples to produce per simulation run.
 ///
@@ -34,16 +57,62 @@ const SAMPLE_RATE: f64 = 44100.0;
 /// with plenty of margin, while keeping simulation sub-millisecond.
 pub const N_SAMPLES: usize = 64;
 
+/// Ring buffer for delay node simulation.
+///
+/// Implements a fixed-size circular buffer with a single read/write pointer.
+/// Used to simulate SfgNode::Delay with configurable delay time and feedback.
+///
+/// Per Phase 4 research Pattern 6: simple ring buffer, no external deps.
+pub struct DelayBuffer {
+    buf: Vec<f32>,
+    write_pos: usize,
+}
+
+impl DelayBuffer {
+    /// Create a new delay buffer with the given capacity.
+    pub fn new(capacity: usize) -> Self {
+        let cap = std::cmp::max(capacity, 1);
+        DelayBuffer {
+            buf: vec![0.0f32; cap],
+            write_pos: 0,
+        }
+    }
+
+    /// Read the sample at offset `delay_samples` behind the write position.
+    pub fn read(&self, delay_samples: usize) -> f32 {
+        let capacity = self.buf.len();
+        let clamped = std::cmp::min(delay_samples, capacity - 1);
+        let read_pos = (self.write_pos + capacity - clamped) % capacity;
+        self.buf[read_pos]
+    }
+
+    /// Write a sample at the current write position and advance.
+    pub fn write(&mut self, value: f32) {
+        self.buf[self.write_pos] = value;
+        self.write_pos = (self.write_pos + 1) % self.buf.len();
+    }
+}
+
 /// DSP interpreter for Signal Flow Graphs.
 ///
-/// Simulates a SfgGraph by mapping each node to a fundsp AudioUnit and
-/// driving tick() sample-by-sample. Used by TestRunner to generate
-/// simulation output for assertion checking.
+/// Simulates a SfgGraph by mapping each node to a fundsp AudioUnit (or custom
+/// DSP struct) and driving tick() sample-by-sample. Used by TestRunner to
+/// generate simulation output for assertion checking.
+///
+/// # Multi-node signal routing (Phase 4)
+/// simulate() walks nodes in topological order. For each node, it gathers input
+/// signals from predecessor nodes (via graph.predecessors()), processes DSP, and
+/// stores output in a per-node signal map. The final output is the signal at the
+/// Output node.
 pub struct SfgInterpreter {
     /// Override gain value for simulation tests.
-    /// In Phase 3, GainNode has no runtime value (defaults to 1.0).
-    /// This field allows tests to simulate non-unity gain values (e.g. 0.5).
+    /// Preserved for backward compat: gain-only graphs (Phase 3/2) use this.
     gain_override: Option<f32>,
+
+    /// Named parameter value overrides for simulation tests.
+    /// Key: param name (e.g., "freq"). Value: f32 value to use.
+    /// Populated via with_param() builder.
+    param_values: HashMap<String, f32>,
 }
 
 impl SfgInterpreter {
@@ -51,6 +120,7 @@ impl SfgInterpreter {
     pub fn new() -> Self {
         SfgInterpreter {
             gain_override: None,
+            param_values: HashMap::new(),
         }
     }
 
@@ -64,82 +134,258 @@ impl SfgInterpreter {
         self
     }
 
+    /// Override a named parameter value for simulation.
+    ///
+    /// Used to inject test values for SfgNode variants that reference params:
+    /// Filter (freq, q), Delay (time, feedback), Oscillator (freq), Envelope (adsr).
+    ///
+    /// Builder pattern: `SfgInterpreter::new().with_param("freq", 1000.0)`.
+    pub fn with_param(mut self, name: &str, value: f32) -> Self {
+        self.param_values.insert(name.to_string(), value);
+        self
+    }
+
+    /// Look up a named param value. Falls back to the provided default.
+    fn param(&self, name: &str, default: f32) -> f32 {
+        self.param_values.get(name).copied().unwrap_or(default)
+    }
+
     /// Simulate the SFG with the given input signal.
     ///
-    /// Processes `input` sample-by-sample through the graph in
-    /// topological order (schedule_nodes()). Returns output samples
-    /// with the same length as the input.
+    /// Processes `input` sample-by-sample through the graph in topological order
+    /// (schedule()). Returns output samples with the same length as the input.
     ///
-    /// Processing model (Phase 3 — gain + output only):
-    ///   Build a fundsp mul() unit for the Gain node.
-    ///   Drive it with tick() for each sample in input.
-    ///   Collect into output Vec<f32>.
-    ///   Output node is a pass-through — its output IS the gain node's output.
+    /// Multi-node routing (Phase 4):
+    ///   1. Build a per-node signals map: HashMap<NodeIndex, Vec<f32>>
+    ///   2. Walk nodes in topological order
+    ///   3. For each node, gather predecessor signals (summed if multiple)
+    ///   4. Process DSP to produce this node's output signal
+    ///   5. Return the Output node's signal
+    ///
+    /// # Backward compatibility
+    /// For gain-only graphs (Phase 2/3), works exactly as before:
+    /// the single Gain node processes the input through a fundsp mul() unit.
     ///
     /// # Panics
-    /// Panics if the graph contains a cycle (schedule_nodes → schedule panics).
-    /// Panics if no Gain node is found in the schedule (invalid SfgGraph).
+    /// Panics if the graph contains a cycle (schedule() panics).
+    /// Panics if no Output node is found in the graph.
     pub fn simulate(&self, graph: &SfgGraph, input: &[f32]) -> Vec<f32> {
-        // Get topological order node data from the IR — the single source of ordering.
-        let nodes = graph.schedule_nodes();
+        let n = input.len();
+        let schedule = graph.schedule();
 
-        // Determine gain value: use override if set, otherwise default to 1.0 (unity).
-        let gain_value: f32 = self.gain_override.unwrap_or(1.0);
+        // Per-node output signals: HashMap<NodeIndex, Vec<f32>>
+        // Initialized to zeros for all nodes. Each node's process fills its entry.
+        let mut signals: HashMap<NodeIndex, Vec<f32>> = HashMap::new();
+        for &idx in &schedule {
+            signals.insert(idx, vec![0.0f32; n]);
+        }
 
-        // Build a fundsp gain unit for the Gain node.
-        // In Phase 3, the only Gain node in the graph gets the gain_value.
-        // SfgNode::Output is a pass-through — no fundsp unit needed.
-        let mut gain_unit: Option<Box<dyn AudioUnit>> = None;
-        for node in &nodes {
-            match node {
-                SfgNode::Gain(_) => {
-                    // mul(gain_value) takes f32 in prelude32.
-                    // An<Binop<...>> implements AudioUnit via blanket impl.
-                    let unit: Box<dyn AudioUnit> = Box::new(mul(gain_value));
-                    gain_unit = Some(unit);
+        // Track which NodeIndex is the Output node (to return its signal)
+        let mut output_idx: Option<NodeIndex> = None;
+
+        // Build fundsp units for each node (must be initialized before tick loop)
+        // We process sample-by-sample, so we build units per-node, then drive them.
+        // For stateful units (filter, oscillator, envelope), we need persistent state.
+        // We build them here and process all samples in order.
+
+        // ── Process each node in topological order ────────────────────────────
+        for &idx in &schedule {
+            let node = match graph.node_data(idx) {
+                Some(n) => n,
+                None => continue,
+            };
+
+            // Gather input signal: sum of all predecessor signals.
+            // For single-predecessor nodes (common case), this is just the predecessor's output.
+            // For multiple predecessors (mixer scenario), signals are summed.
+            let predecessors = graph.predecessors(idx);
+            let input_signal: Vec<f32> = if predecessors.is_empty() {
+                // Source node (Input or Oscillator): use the input buffer or zeros
+                input.to_vec()
+            } else {
+                // Sum predecessor signals sample-by-sample
+                let mut sum = vec![0.0f32; n];
+                for pred_idx in &predecessors {
+                    if let Some(pred_signal) = signals.get(pred_idx) {
+                        for (s, &p) in sum.iter_mut().zip(pred_signal.iter()) {
+                            *s += p;
+                        }
+                    }
                 }
-                SfgNode::Output { .. } => {
-                    // Output sink — the gain node's output IS the final output.
-                    // No additional fundsp unit needed for pass-through.
+                sum
+            };
+
+            let node_output = self.process_node(node, &input_signal, n);
+
+            if let SfgNode::Output { .. } = node {
+                output_idx = Some(idx);
+            }
+
+            signals.insert(idx, node_output);
+        }
+
+        // Return the Output node's signal
+        if let Some(idx) = output_idx {
+            signals.remove(&idx).unwrap_or_else(|| vec![0.0f32; n])
+        } else {
+            // Fallback: no Output node found — return last node's signal (backward compat)
+            // This shouldn't happen in validated graphs but provides a safe fallback.
+            eprintln!(
+                "SfgInterpreter::simulate: no Output node found in graph. \
+                 Returning last scheduled node's signal."
+            );
+            schedule
+                .last()
+                .and_then(|idx| signals.remove(idx))
+                .unwrap_or_else(|| vec![0.0f32; n])
+        }
+    }
+
+    /// Process a single SfgNode on the input signal, returning its output signal.
+    ///
+    /// Each node variant maps to a fundsp AudioUnit or custom struct:
+    /// - Input: pass-through (returns input unchanged)
+    /// - Gain: fundsp mul(gain_value)
+    /// - Filter: fundsp lowpass_hz / highpass_hz / bandpass_hz / notch_hz
+    /// - Delay: custom DelayBuffer ring buffer
+    /// - Oscillator: fundsp sine_hz / saw_hz / square_hz / triangle_hz
+    /// - Envelope: fundsp adsr_live with gate signal
+    /// - Output: pass-through (signal flows to caller)
+    fn process_node(&self, node: &SfgNode, input_signal: &[f32], n: usize) -> Vec<f32> {
+        match node {
+            SfgNode::Input { .. } => {
+                // Pass-through: the input sample becomes the signal for downstream nodes
+                input_signal.to_vec()
+            }
+
+            SfgNode::Gain(g) => {
+                // Gain: multiply input by gain_value from param override or 1.0 (unity)
+                let gain_value = self.gain_override
+                    .unwrap_or_else(|| self.param(&g.param_name, 1.0));
+                let mut unit: Box<dyn AudioUnit> = Box::new(mul(gain_value));
+                unit.reset();
+                unit.set_sample_rate(SAMPLE_RATE);
+                let mut output = Vec::with_capacity(n);
+                for &sample in input_signal {
+                    let mut out_buf = [0.0f32; 1];
+                    unit.tick(&[sample], &mut out_buf);
+                    output.push(out_buf[0]);
                 }
-                SfgNode::Input { .. } => {
-                    // Phase 4: Input source node — pass-through in simulation.
-                    // Full implementation in Plan 04-03 (simulation backend extension).
+                output
+            }
+
+            SfgNode::Filter(f) => {
+                let freq = self.param(&f.freq_param, 1000.0);
+                let q = f.q_literal
+                    .unwrap_or_else(|| {
+                        f.q_param.as_deref()
+                            .map(|qp| self.param(qp, 0.7))
+                            .unwrap_or(0.7)
+                    });
+
+                // Build fundsp filter unit based on mode
+                let mut unit: Box<dyn AudioUnit> = match f.mode {
+                    FilterMode::Lp => Box::new(lowpass_hz(freq, q)),
+                    FilterMode::Hp => Box::new(highpass_hz(freq, q)),
+                    FilterMode::Bp => Box::new(bandpass_hz(freq, q)),
+                    FilterMode::Notch => Box::new(notch_hz(freq, q)),
+                };
+                unit.reset();
+                unit.set_sample_rate(SAMPLE_RATE);
+
+                let mut output = Vec::with_capacity(n);
+                for &sample in input_signal {
+                    let mut out_buf = [0.0f32; 1];
+                    unit.tick(&[sample], &mut out_buf);
+                    output.push(out_buf[0]);
                 }
-                SfgNode::Filter(_) => {
-                    // Phase 4: Filter node — simulation implementation in Plan 04-03.
-                    // For now, use identity pass-through to avoid blocking existing tests.
+                output
+            }
+
+            SfgNode::Delay(d) => {
+                // Delay: ring buffer with feedback capped at 0.99
+                let time_ms = self.param(&d.time_param, 100.0);
+                let feedback = self.param(&d.feedback_param, 0.5).min(0.99);
+                // delay_samples: time_ms → samples at 44100Hz
+                let delay_samples = (time_ms / 1000.0 * SAMPLE_RATE_F32).round() as usize;
+                let buf_size = std::cmp::max(delay_samples, 1) + 1;
+
+                let mut delay_buf = DelayBuffer::new(buf_size);
+
+                let mut output = Vec::with_capacity(n);
+                for &sample in input_signal {
+                    let delayed = delay_buf.read(delay_samples);
+                    delay_buf.write(sample + delayed * feedback);
+                    output.push(delayed);
                 }
-                SfgNode::Delay(_) => {
-                    // Phase 4: Delay node — simulation implementation in Plan 04-03.
+                output
+            }
+
+            SfgNode::Oscillator(o) => {
+                // Oscillator: fundsp oscillator unit, zero-input, one-output
+                // The input_signal is ignored — oscillator is a source node
+                let freq = self.param(&o.freq_param, 440.0);
+
+                let mut unit: Box<dyn AudioUnit> = match o.waveform {
+                    Waveform::Sine => Box::new(sine_hz(freq)),
+                    Waveform::Saw => Box::new(saw_hz(freq)),
+                    Waveform::Square => Box::new(square_hz(freq)),
+                    Waveform::Triangle => Box::new(triangle_hz(freq)),
+                };
+                unit.reset();
+                unit.set_sample_rate(SAMPLE_RATE);
+
+                let mut output = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let mut out_buf = [0.0f32; 1];
+                    // Oscillator is zero-input (constant freq drives it internally)
+                    unit.tick(&[], &mut out_buf);
+                    output.push(out_buf[0]);
                 }
-                SfgNode::Oscillator(_) => {
-                    // Phase 4: Oscillator node — simulation implementation in Plan 04-03.
+                output
+            }
+
+            SfgNode::Envelope(e) => {
+                // ADSR envelope: adsr_live(attack_s, decay_s, sustain, release_s)
+                // Gate: 1.0 for first half of samples, 0.0 for second half
+                let attack_ms = self.param(&e.attack_param, 10.0);
+                let decay_ms = self.param(&e.decay_param, 100.0);
+                let sustain = self.param(&e.sustain_param, 0.7);
+                let release_ms = self.param(&e.release_param, 200.0);
+
+                let attack_s = attack_ms / 1000.0;
+                let decay_s = decay_ms / 1000.0;
+                let release_s = release_ms / 1000.0;
+
+                // Box as AudioUnit to use the slice-based tick(&[f32], &mut [f32]) API
+                let mut unit: Box<dyn AudioUnit> = Box::new(adsr_live(attack_s, decay_s, sustain, release_s));
+                unit.reset();
+                unit.set_sample_rate(SAMPLE_RATE);
+
+                // adsr_live gate protocol:
+                //   - Send gate=0 for the first sample to initialize release_start to time=0
+                //   - Send gate=1 for the attack phase (first half of remaining samples)
+                //   - Send gate=0 for the release phase (second half)
+                //
+                // Without the initial gate=0, adsr_live never begins (attack condition requires
+                // release_start >= 0, which only gets set when gate=0 is received).
+                let gate_on_at = 1; // start attack after first gate=0 sample
+                let gate_off_at = n / 2;
+                let mut output = Vec::with_capacity(n);
+                for i in 0..n {
+                    let gate = if i >= gate_on_at && i < gate_off_at { 1.0f32 } else { 0.0f32 };
+                    let mut out_buf = [0.0f32; 1];
+                    unit.tick(&[gate], &mut out_buf);
+                    output.push(out_buf[0]);
                 }
-                SfgNode::Envelope(_) => {
-                    // Phase 4: Envelope node — simulation implementation in Plan 04-03.
-                }
+                output
+            }
+
+            SfgNode::Output { .. } => {
+                // Pass-through: signal flows from the predecessor node to caller
+                input_signal.to_vec()
             }
         }
-
-        // Initialize the gain unit for simulation.
-        let mut unit = gain_unit.expect(
-            "SfgGraph must contain a Gain node for simulation. \
-             schedule_nodes() returned no Gain node — check graph construction in sequins-ir.",
-        );
-        unit.reset();
-        unit.set_sample_rate(SAMPLE_RATE);
-
-        // Drive tick() sample-by-sample.
-        // tick(&[f32; 1], &mut [f32; 1]) — mono input and output.
-        let mut output = Vec::with_capacity(input.len());
-        for &sample in input {
-            let mut out_buf = [0.0f32; 1];
-            unit.tick(&[sample], &mut out_buf);
-            output.push(out_buf[0]);
-        }
-
-        output
     }
 }
 
