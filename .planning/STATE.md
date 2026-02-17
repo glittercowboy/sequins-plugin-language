@@ -5,15 +5,14 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** v1.0 milestone shipped — planning next milestone
+**Current focus:** Milestone v1.1 — Ship-Ready Language
 
 ## Current Position
 
-Milestone: v1.0 Sequins — SHIPPED 2026-02-17
-Status: Milestone complete. All 5 phases, 16 plans, 20/20 requirements delivered.
-Last activity: 2026-02-17 — v1.0 milestone archived
-
-Progress: [████████████████████] 100%
+Phase: Not started (defining requirements)
+Plan: —
+Status: Defining requirements
+Last activity: 2026-02-17 — Milestone v1.1 started
 
 ## Performance Metrics
 
