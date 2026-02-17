@@ -84,32 +84,32 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| LANG-01 | — | Pending |
-| LANG-02 | — | Pending |
-| LANG-03 | — | Pending |
-| LANG-04 | — | Pending |
-| LANG-05 | — | Pending |
-| LANG-06 | — | Pending |
-| LANG-07 | — | Pending |
-| LANG-08 | — | Pending |
-| DSP-01 | — | Pending |
-| DSP-02 | — | Pending |
-| DSP-03 | — | Pending |
-| DSP-04 | — | Pending |
-| DSP-05 | — | Pending |
-| TOOL-01 | — | Pending |
-| TOOL-02 | — | Pending |
-| TOOL-03 | — | Pending |
-| TOOL-04 | — | Pending |
-| TOOL-05 | — | Pending |
-| TOOL-06 | — | Pending |
-| POC-01 | — | Pending |
+| LANG-01 | Phase 1 | Pending |
+| LANG-02 | Phase 1 | Pending |
+| LANG-03 | Phase 4 | Pending |
+| LANG-04 | Phase 4 | Pending |
+| LANG-05 | Phase 1 | Pending |
+| LANG-06 | Phase 1 | Pending |
+| LANG-07 | Phase 4 | Pending |
+| LANG-08 | Phase 1 | Pending |
+| DSP-01 | Phase 2 | Pending |
+| DSP-02 | Phase 4 | Pending |
+| DSP-03 | Phase 4 | Pending |
+| DSP-04 | Phase 4 | Pending |
+| DSP-05 | Phase 4 | Pending |
+| TOOL-01 | Phase 2 | Pending |
+| TOOL-02 | Phase 1 | Pending |
+| TOOL-03 | Phase 2 | Pending |
+| TOOL-04 | Phase 2 | Pending |
+| TOOL-05 | Phase 3 | Pending |
+| TOOL-06 | Phase 1 | Pending |
+| POC-01 | Phase 4 | Pending |
 
 **Coverage:**
 - v1 requirements: 20 total
-- Mapped to phases: 0
-- Unmapped: 20 ⚠️
+- Mapped to phases: 20
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-02-17*
-*Last updated: 2026-02-17 after initial definition*
+*Last updated: 2026-02-17 — traceability filled in after roadmap creation*
