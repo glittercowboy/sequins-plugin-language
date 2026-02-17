@@ -17,6 +17,9 @@ pub enum Phase {
     Lexer,
     Parser,
     TypeChecker,
+    /// Signal Flow Graph validation phase (E0500–E0549).
+    /// Emitted by graph_validate() in sequins-ir for structural errors like cycles.
+    Graph,
 }
 
 /// A single compiler diagnostic. Every error has a structured code, span, message,
@@ -27,7 +30,8 @@ pub enum Phase {
 ///   E0100–E0299  Parser errors (missing delimiter, unexpected token)
 ///   E0300–E0399  Type checker errors (missing field, naming convention)
 ///   E0400–E0449  Reserved-but-unimplemented keyword errors ("not yet" errors)
-///   E0500+       Reserved for future phases
+///   E0500–E0549  Graph validation errors (cycles, structural violations)
+///   E0550+       Reserved for future phases
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Diagnostic {
     /// Unique error code, e.g. "E0101". Machine-readable first, human-readable second.

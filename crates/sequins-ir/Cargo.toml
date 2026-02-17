@@ -5,7 +5,10 @@ edition = "2021"
 
 [dependencies]
 sequins-types = { path = "../sequins-types" }
+sequins-diagnostics = { path = "../sequins-diagnostics" }
 serde = { workspace = true }
+petgraph = { workspace = true }
+chumsky = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true, features = ["yaml"] }

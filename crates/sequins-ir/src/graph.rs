@@ -1,25 +1,34 @@
-// SfgGraph — Phase 2 flat stub for the signal flow graph.
+// graph.rs — SfgGraph backed by a petgraph StableDiGraph.
 //
-// Represents the minimal gain→output path needed for codegen in Phase 2.
-// Intentionally a flat struct (no petgraph). Phase 3 replaces the internals
-// with a petgraph-backed DAG while keeping the public API surface stable.
-//
-// Public API contract (stable across Phase 2 → Phase 3):
+// Phase 3 replaces the Phase 2 flat struct internals with a real petgraph DAG
+// while keeping the public API surface stable for sequins-codegen:
 //   - plugin_name()  → the original PascalCase plugin name (e.g., "GainPlugin")
 //   - crate_name()   → the Cargo package name (e.g., "gainplugin")
 //   - source_file    → path to the .sqns source
 //   - gain_node      → the implicit gain parameter
+//
+// Internals (pub(crate) — visible within sequins-ir only):
+//   - dag: StableDiGraph<SfgNode, ()> — the actual signal flow graph
+//   - gain_idx: NodeIndex — petgraph index of the gain node
+//   - output_idx: NodeIndex — petgraph index of the output sink node
+//
+// schedule() is the single source of topological ordering for both codegen and sim.
 
-use serde::Serialize;
+use petgraph::graph::NodeIndex;
+use petgraph::stable_graph::StableDiGraph;
 
-use crate::node::GainNode;
+use crate::node::{GainNode, SfgNode};
 
-/// Phase 2 stub: flat representation of the gain→output signal flow path.
+/// Signal Flow Graph backed by a petgraph StableDiGraph<SfgNode, ()>.
 ///
 /// Created by `lower(TypedAst, source_file)`. Consumed by `sequins-codegen`
-/// to emit nih-plug Rust source. Phase 3 replaces the implementation with a
-/// petgraph DAG without changing the fields or methods used by codegen.
-#[derive(Debug, Clone, Serialize)]
+/// to emit nih-plug Rust source, and by the simulation backend (Phase 3+) to
+/// evaluate the DSP graph.
+///
+/// The public API (plugin_name, crate_name, source_file, gain_node) is
+/// unchanged from Phase 2 — sequins-codegen compiles against this without
+/// modification. The internal DAG is only accessible within sequins-ir itself.
+#[derive(Debug, Clone)]
 pub struct SfgGraph {
     /// PascalCase plugin name as declared in the .sqns source (e.g., "GainPlugin").
     /// Used directly as the Rust struct name in generated code.
@@ -29,8 +38,24 @@ pub struct SfgGraph {
     /// Used in `// GENERATED: from {source_file}` comments.
     pub source_file: String,
 
-    /// The implicit gain node for Phase 2's gain→output signal path.
+    /// The implicit gain node for the gain→output signal path.
+    /// Stable public API — codegen accesses param_name and source_line here.
     pub gain_node: GainNode,
+
+    /// The petgraph DAG representing the signal flow graph.
+    /// Edges are directed: source → sink (signal flows along edge direction).
+    /// pub(crate) — only sequins-ir internals use this directly.
+    // Allow dead_code: used in #[cfg(test)] and will be used by simulation backend (Phase 3+).
+    #[allow(dead_code)]
+    pub(crate) dag: StableDiGraph<SfgNode, ()>,
+
+    /// Petgraph index of the Gain node in the DAG.
+    #[allow(dead_code)]
+    pub(crate) gain_idx: NodeIndex,
+
+    /// Petgraph index of the Output sink node in the DAG.
+    #[allow(dead_code)]
+    pub(crate) output_idx: NodeIndex,
 }
 
 impl SfgGraph {
@@ -51,5 +76,115 @@ impl SfgGraph {
     /// keep the codegen side's dependency on the field transparent.
     pub fn plugin_name(&self) -> &str {
         &self.plugin_name
+    }
+
+    /// Returns the nodes in topological order (sources first, sinks last).
+    ///
+    /// This is the single source of ordering for both codegen (parameter declaration
+    /// order) and the simulation backend (evaluation order). Both must use schedule()
+    /// to guarantee consistent ordering.
+    ///
+    /// # Panics
+    /// Panics if the graph contains a cycle. Always call graph_validate() before
+    /// schedule() to ensure the graph is a valid DAG. A cycle in a validated graph
+    /// is a bug in the lowering step, not a user error.
+    pub fn schedule(&self) -> Vec<NodeIndex> {
+        todo!("Task 2: implement schedule() via petgraph::algo::toposort")
+    }
+}
+
+// NOTE: SfgGraph no longer derives Serialize because StableDiGraph does not
+// implement Serialize. The snapshot tests in Phase 3 assert on individual
+// fields (plugin_name, gain_node) rather than the whole struct. If full
+// serialization is needed in future, implement a custom Serialize that
+// serializes only the public API fields.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::node::SfgNode;
+
+    /// Helper: get a SfgGraph via lower() from a valid gain plugin source.
+    fn make_gain_graph() -> SfgGraph {
+        use crate::lower::lower;
+        let src = r#"plugin GainPlugin {
+    input stereo
+    output stereo
+}"#;
+        let (typed_opt, bag) = sequins_types::check(src, "gain.sqns");
+        assert!(!bag.has_errors(), "test setup: {:?}", bag.diagnostics());
+        let typed = typed_opt.expect("test setup: no TypedAst");
+        lower(&typed, "gain.sqns")
+    }
+
+    /// Verify that lower() produces a DAG with exactly gain + output nodes.
+    ///
+    /// After Phase 3 implementation, the StableDiGraph must have:
+    ///   - Node count of 2 (one Gain node, one Output node)
+    ///   - Edge count of 1 (gain → output)
+    ///
+    /// RED phase: panics at todo!() in lower().
+    #[test]
+    fn test_sfg_has_dag_nodes() {
+        let graph = make_gain_graph();
+
+        assert_eq!(
+            graph.dag.node_count(),
+            2,
+            "DAG must have exactly 2 nodes: Gain and Output"
+        );
+        assert_eq!(
+            graph.dag.edge_count(),
+            1,
+            "DAG must have exactly 1 edge: gain → output"
+        );
+
+        let gain_data = graph
+            .dag
+            .node_weight(graph.gain_idx)
+            .expect("gain_idx must be valid");
+        assert!(
+            matches!(gain_data, SfgNode::Gain(_)),
+            "gain_idx must point to SfgNode::Gain"
+        );
+
+        let output_data = graph
+            .dag
+            .node_weight(graph.output_idx)
+            .expect("output_idx must be valid");
+        assert!(
+            matches!(output_data, SfgNode::Output { .. }),
+            "output_idx must point to SfgNode::Output"
+        );
+    }
+
+    /// Verify that schedule() returns nodes in topological order (gain before output).
+    ///
+    /// Topological order guarantees inputs are evaluated before the node itself —
+    /// a fundamental DSP invariant.
+    ///
+    /// RED phase: panics at todo!() in lower() or schedule().
+    #[test]
+    fn test_schedule_topological_order() {
+        let graph = make_gain_graph();
+        let order = graph.schedule();
+
+        assert_eq!(order.len(), 2, "schedule() must return all 2 nodes");
+
+        let gain_pos = order
+            .iter()
+            .position(|&idx| idx == graph.gain_idx)
+            .expect("gain_idx must be in schedule");
+        let output_pos = order
+            .iter()
+            .position(|&idx| idx == graph.output_idx)
+            .expect("output_idx must be in schedule");
+
+        assert!(
+            gain_pos < output_pos,
+            "gain (pos {}) must appear before output (pos {}) in topological order",
+            gain_pos,
+            output_pos
+        );
     }
 }

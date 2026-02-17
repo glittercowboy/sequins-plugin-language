@@ -20,3 +20,5 @@ insta       = "1"
 indoc       = "2"
 clap        = { version = "4.5", features = ["derive"] }
 dirs        = "5"
+petgraph    = "0.8"
+fnv         = "1.0"

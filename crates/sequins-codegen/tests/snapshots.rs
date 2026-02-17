@@ -131,3 +131,31 @@ fn test_bundler_toml_template() {
     let output = bundler_toml("gainplugin", "GainPlugin");
     insta::assert_snapshot!(output);
 }
+
+/// Verify that plugin_class_id() produces a stable (deterministic) 16-byte ID.
+///
+/// The Phase 3 implementation switches from DefaultHasher (not stable across
+/// Rust toolchain versions) to FNV-1a (always stable). This test verifies:
+///   1. The same name produces the same 16-byte array across two calls in the same run
+///   2. The ID is exactly 16 bytes
+///
+/// Run twice to confirm cross-run stability (the value must not change between builds).
+#[test]
+fn test_fnv_class_id_stable() {
+    let id1 = plugin_class_id("GainPlugin");
+    let id2 = plugin_class_id("GainPlugin");
+
+    // 16-byte length is required by VST3 spec.
+    assert_eq!(id1.len(), 16, "class ID must be exactly 16 bytes");
+
+    // Deterministic within a single run.
+    assert_eq!(
+        id1, id2,
+        "plugin_class_id must be deterministic: same call twice must produce the same ID"
+    );
+
+    // Snapshot the exact bytes so we catch any change to the FNV implementation.
+    // If the hash value ever changes, a test failure here signals a breaking change
+    // for any existing deployed plugins (DAW would lose preset associations).
+    insta::assert_debug_snapshot!(id1);
+}
