@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 3 of 4 (Signal Flow Graph + DSP Simulation)
-Plan: 0 of N in current phase — STARTING
-Status: Phase 02 complete — shippable slice gate cleared (GainPlugin loads in Logic Pro, pluginval CI passes); Phase 03 next
-Last activity: 2026-02-17 — Plan 02-04 complete (pluginval passes at strictness 5, Logic Pro: all 4 checks passed, CI validate-vst3 job added)
+Plan: 1 of 3 in current phase — IN PROGRESS
+Status: Phase 03 plan 01 complete — petgraph SFG with scheduling, cycle detection, FNV class IDs
+Last activity: 2026-02-17 — Plan 03-01 complete (StableDiGraph replaces Phase 2 flat SfgGraph stub)
 
-Progress: [██████████░░░░] 57%
+Progress: [███████████░░░] 63%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 8
-- Average duration: 5.9 min
-- Total execution time: ~0.65 hours
+- Total plans completed: 9
+- Average duration: 6.0 min
+- Total execution time: ~0.82 hours
 
 **By Phase:**
 
@@ -29,9 +29,10 @@ Progress: [██████████░░░░] 57%
 |-------|-------|-------|----------|
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
+| 03-signal-flow-graph-dsp-simulation | 1 of 3 | 10 min | 10 min |
 
 **Recent Trend:**
-- Last 5 plans: 6 min
+- Last 5 plans: 7 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -74,6 +75,11 @@ Recent decisions affecting current work:
 - [02-04]: gen_dir is ~/.sequins/generated/{crate_name}/ — chdir_workspace_root() walked up past .sequins-generated/ into Sequins workspace where gainplugin is unknown; home-dir location is always outside any workspace
 - [02-04]: pluginval at strictness level 5 passes GainPlugin.vst3 — all 15 test suites green (audio processing, automation, buses, state, editor, etc.)
 - [02-04]: Ad-hoc codesign confirmed sufficient for Logic Pro on Apple Silicon — no security prompt, plugin loads cleanly
+- [03-01]: SfgGraph keeps pub(crate) dag/gain_idx/output_idx — encapsulated from external crates; sequins-codegen public API unchanged
+- [03-01]: Cycle detection = petgraph::algo::toposort + custom DFS path reconstruction — toposort only gives one offending node, not full cycle path; DFS from that node reconstructs the human-readable "gain -> output -> gain" message
+- [03-01]: SfgNode::Gain span is SimpleSpan(0..0) placeholder — Phase 4 will thread byte offsets through TypedAst for exact source mapping
+- [03-01]: DefaultHasher→FnvHasher changes class ID values — one-time intentional breaking change; now permanently stable across Rust toolchain versions
+- [03-01]: E0500–E0549 range assigned to graph validation errors (Phase::Graph); previously E0500+ was "reserved for future phases"
 
 ### Pending Todos
 
@@ -88,5 +94,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Phase 4 context gathered — all implementation decisions captured (param syntax, DSP primitives, routing, reference plugin)
-Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-CONTEXT.md
+Stopped at: Completed 03-01-PLAN.md — petgraph SFG with scheduling, cycle detection, FNV class IDs
+Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-02-PLAN.md
