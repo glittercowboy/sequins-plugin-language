@@ -1,0 +1,83 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "Filter",
+                name_span: 7..13,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 18..30,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 33..46,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..48,
+                audio_context: Unknown,
+            },
+        ),
+        Process(
+            ProcessBlock {
+                statements: [
+                    Chain(
+                        ChainExpr {
+                            nodes: [
+                                InputRef {
+                                    channel: None,
+                                    span: 62..67,
+                                },
+                                FilterCall {
+                                    mode: Lp,
+                                    args: [
+                                        (
+                                            "freq",
+                                            ChainExpr {
+                                                nodes: [
+                                                    ParamRef {
+                                                        name: "cutoff",
+                                                        span: 87..93,
+                                                    },
+                                                ],
+                                                span: 87..93,
+                                            },
+                                        ),
+                                        (
+                                            "q",
+                                            ChainExpr {
+                                                nodes: [
+                                                    LiteralFloat {
+                                                        value: 0.7,
+                                                        span: 98..101,
+                                                    },
+                                                ],
+                                                span: 98..101,
+                                            },
+                                        ),
+                                    ],
+                                    span: 71..102,
+                                },
+                                OutputRef {
+                                    span: 106..112,
+                                },
+                            ],
+                            span: 62..112,
+                        },
+                    ),
+                ],
+                span: 50..114,
+            },
+        ),
+    ],
+}

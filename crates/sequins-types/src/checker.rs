@@ -121,6 +121,9 @@ fn check_ast_inner(
         match item {
             TopLevelItem::Plugin(p) => plugins.push(p),
             TopLevelItem::Test(t) => tests.push(t),
+            // Phase 4 blocks: pass through without type-checking.
+            // Type checker for params/process is implemented in Plan 04-02/04-03.
+            TopLevelItem::Params(_) | TopLevelItem::Process(_) => {}
         }
     }
 

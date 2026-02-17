@@ -153,19 +153,199 @@ pub struct TestDecl {
     pub span: SimpleSpan,
 }
 
+// ── Phase 4 DSP grammar AST nodes ─────────────────────────────────────────────
+
+/// Unit type for parameter declarations.
+///
+/// `Hz`     — frequency in Hertz (e.g. cutoff frequency 20..20000 Hz)
+/// `Db`     — decibels (e.g. gain -60..+12 dB)
+/// `Ms`     — milliseconds (e.g. attack 0..500 ms)
+/// `Linear` — dimensionless ratio (e.g. gain 0.0..1.0, no unit)
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParamUnit {
+    Hz,
+    Db,
+    Ms,
+    Linear,
+}
+
+/// A parameter declaration: `param freq: Hz = 440 [20..20000]`
+///
+/// The parameter name is a snake_case identifier.
+/// The unit is optional — omitting it defaults to ParamUnit::Linear.
+/// The display_override is an optional quoted string for DAW UI labeling.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamDecl {
+    /// Parameter name, e.g. "freq"
+    pub name: String,
+    /// Byte span of the name token
+    pub name_span: SimpleSpan,
+    /// Optional display name override for DAW UI, e.g. "Cutoff"
+    pub display_override: Option<String>,
+    /// Physical unit (defaults to Linear if not specified)
+    pub unit: ParamUnit,
+    /// Default value
+    pub default: f32,
+    /// Minimum value of the parameter range
+    pub range_min: f32,
+    /// Maximum value of the parameter range
+    pub range_max: f32,
+    /// Byte span of the entire param declaration
+    pub span: SimpleSpan,
+}
+
+/// A `params { ... }` block containing parameter declarations.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamsBlock {
+    pub params: Vec<ParamDecl>,
+    pub span: SimpleSpan,
+}
+
+/// Filter mode for `filter` DSP nodes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FilterMode {
+    /// Low-pass filter
+    Lp,
+    /// High-pass filter
+    Hp,
+    /// Band-pass filter
+    Bp,
+    /// Notch (band-reject) filter
+    Notch,
+}
+
+/// Oscillator waveform type for `osc` DSP nodes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Waveform {
+    Sine,
+    Saw,
+    Square,
+    Triangle,
+}
+
+/// A DSP node in a signal chain.
+///
+/// These are the building blocks of a `process { ... }` block.
+/// Nodes are connected by `->` to form a ChainExpr.
+///
+/// Deviation: Added `LiteralFloat` variant (Rule 2 — missing critical functionality).
+/// Named argument values like `q: 0.7` require a way to represent float literals
+/// as DSP nodes within a ChainExpr. The plan's DspNode variants cover named
+/// references and DSP calls but not literal numeric values in argument position.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DspNode {
+    /// `gain(0.5)` — simple gain multiplier with literal value
+    Gain {
+        value: f32,
+        span: SimpleSpan,
+    },
+    /// `filter lp(freq: cutoff, q: 0.7)` — filter with mode and named args
+    FilterCall {
+        mode: FilterMode,
+        args: Vec<(String, ChainExpr)>,
+        span: SimpleSpan,
+    },
+    /// `delay(time: 0.5)` — delay line with named args
+    DelayCall {
+        args: Vec<(String, ChainExpr)>,
+        span: SimpleSpan,
+    },
+    /// `osc sine(freq: 440)` — oscillator with waveform and named args
+    OscCall {
+        waveform: Waveform,
+        args: Vec<(String, ChainExpr)>,
+        span: SimpleSpan,
+    },
+    /// `adsr(attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.5)` — envelope
+    AdsrCall {
+        args: Vec<(String, ChainExpr)>,
+        span: SimpleSpan,
+    },
+    /// `input` or `input.left` or `input.right` — audio input reference
+    InputRef {
+        /// None = full stereo input; Some("left") or Some("right") = channel access
+        channel: Option<String>,
+        span: SimpleSpan,
+    },
+    /// `output` — audio output reference (final sink in chain)
+    OutputRef {
+        span: SimpleSpan,
+    },
+    /// A bare parameter name reference in a signal chain, e.g. `cutoff_freq`
+    ParamRef {
+        name: String,
+        span: SimpleSpan,
+    },
+    /// A literal float value in argument position, e.g. `0.7` in `q: 0.7`
+    LiteralFloat {
+        value: f32,
+        span: SimpleSpan,
+    },
+}
+
+/// A chain expression: DSP nodes connected by `->`.
+///
+/// Examples:
+///   `input -> gain(0.5) -> output`   — 3 nodes
+///   `cutoff`                          — 1 node (single ParamRef)
+///   `0.7`                             — 1 node (single LiteralFloat)
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChainExpr {
+    pub nodes: Vec<DspNode>,
+    pub span: SimpleSpan,
+}
+
+/// A `let name = expr` binding inside a `process` block.
+///
+/// Creates a named signal bus for reuse: `let dry = input`
+#[derive(Debug, Clone, PartialEq)]
+pub struct LetBinding {
+    /// Bus name (snake_case)
+    pub name: String,
+    /// Byte span of the name token
+    pub name_span: SimpleSpan,
+    /// The signal chain assigned to this name
+    pub expr: ChainExpr,
+    /// Byte span of the entire let binding
+    pub span: SimpleSpan,
+}
+
+/// Statements that can appear inside a `process { ... }` block.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProcessStatement {
+    /// A named bus binding: `let dry = input`
+    Let(LetBinding),
+    /// A signal routing chain: `input -> gain(0.5) -> output`
+    Chain(ChainExpr),
+}
+
+/// A `process { ... }` block containing signal routing statements.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessBlock {
+    pub statements: Vec<ProcessStatement>,
+    pub span: SimpleSpan,
+}
+
+// ── Top-level items ────────────────────────────────────────────────────────────
+
 /// A top-level item in a .sqns file.
 ///
-/// A Sequins file contains exactly one plugin declaration and zero or more test
-/// declarations. The type checker enforces the plugin cardinality constraint.
+/// A Sequins file contains exactly one plugin declaration, zero or more test
+/// declarations, and optionally one params block and one process block.
+/// The type checker enforces the plugin cardinality constraint.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TopLevelItem {
     Plugin(PluginDecl),
     Test(TestDecl),
+    /// `params { ... }` block with parameter declarations
+    Params(ParamsBlock),
+    /// `process { ... }` block with signal routing
+    Process(ProcessBlock),
 }
 
 /// The top-level AST produced by parsing a .sqns file.
 ///
-/// Contains an ordered list of top-level items (plugins and test blocks).
+/// Contains an ordered list of top-level items (plugins, test blocks, params, process).
 /// The type checker validates that exactly one Plugin item exists.
 ///
 /// Previously `enum Ast { Plugin(PluginDecl) }` — changed to a struct with

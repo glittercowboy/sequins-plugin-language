@@ -1,0 +1,57 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "Gain",
+                name_span: 7..11,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 16..28,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 31..44,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..46,
+                audio_context: Unknown,
+            },
+        ),
+        Process(
+            ProcessBlock {
+                statements: [
+                    Chain(
+                        ChainExpr {
+                            nodes: [
+                                InputRef {
+                                    channel: None,
+                                    span: 60..65,
+                                },
+                                Gain {
+                                    value: 0.5,
+                                    span: 69..78,
+                                },
+                                OutputRef {
+                                    span: 82..88,
+                                },
+                            ],
+                            span: 60..88,
+                        },
+                    ),
+                ],
+                span: 48..90,
+            },
+        ),
+    ],
+}

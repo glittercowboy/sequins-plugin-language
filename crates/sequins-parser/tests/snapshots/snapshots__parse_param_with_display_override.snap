@@ -1,0 +1,51 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "Filter",
+                name_span: 7..13,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 18..30,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 33..46,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..48,
+                audio_context: Unknown,
+            },
+        ),
+        Params(
+            ParamsBlock {
+                params: [
+                    ParamDecl {
+                        name: "cutoff_freq",
+                        name_span: 67..78,
+                        display_override: Some(
+                            "Cutoff",
+                        ),
+                        unit: Hz,
+                        default: 1000.0,
+                        range_min: 20.0,
+                        range_max: 20000.0,
+                        span: 61..110,
+                    },
+                ],
+                span: 50..112,
+            },
+        ),
+    ],
+}

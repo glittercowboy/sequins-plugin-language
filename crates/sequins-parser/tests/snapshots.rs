@@ -21,6 +21,16 @@
 // 14. Parse plugin + multiple test blocks
 // 15. Parse plugin with no test blocks — still valid
 // 16. Parse test block with signal_nonzero = false
+//
+// Phase 4 DSP grammar tests (17-24):
+// 17. Simple param: `param gain: = 0.5 [0..1]` (Linear, no unit)
+// 18. Hz param: `param freq: Hz = 440 [20..20000]`
+// 19. Param with display override: `param cutoff_freq "Cutoff": Hz = 1000 [20..20000]`
+// 20. Simple process: `process { input -> gain(0.5) -> output }`
+// 21. Process with filter: `process { input -> filter lp(freq: cutoff, q: 0.7) -> output }`
+// 22. Process with let binding: `process { let dry = input\n input -> gain(0.5) -> output }`
+// 23. Full file: plugin + params + process blocks together
+// 24. Backward compat: existing gain plugin (no params/process) still parses
 
 use insta::assert_debug_snapshot;
 use sequins_lexer::lex;
@@ -295,5 +305,185 @@ fn test_parse_signal_nonzero_false() {
             }
         }
     }
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Phase 4 DSP grammar tests ───────────────────────────────────────────────
+
+// ─── Test 17: Simple param with no unit (Linear) ─────────────────────────────
+
+#[test]
+fn test_parse_param_linear() {
+    // `param gain: = 0.5 [0..1]` — no unit, defaults to Linear
+    let src = concat!(
+        "plugin Gain {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param gain: = 0.5 [0..1]\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    // Verify ParamsBlock was parsed
+    let params_count = ast.items.iter().filter(|i| matches!(i, TopLevelItem::Params(_))).count();
+    assert_eq!(params_count, 1, "Expected exactly 1 params block");
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 18: Hz param ───────────────────────────────────────────────────────
+
+#[test]
+fn test_parse_param_hz() {
+    // `param freq: Hz = 440 [20..20000]`
+    let src = concat!(
+        "plugin Filter {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param freq: Hz = 440 [20..20000]\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 19: Param with display override ────────────────────────────────────
+
+#[test]
+fn test_parse_param_with_display_override() {
+    // `param cutoff_freq "Cutoff": Hz = 1000 [20..20000]`
+    let src = concat!(
+        "plugin Filter {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param cutoff_freq \"Cutoff\": Hz = 1000 [20..20000]\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 20: Simple process block ───────────────────────────────────────────
+
+#[test]
+fn test_parse_simple_process() {
+    // `process { input -> gain(0.5) -> output }`
+    let src = concat!(
+        "plugin Gain {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  input -> gain(0.5) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    // Verify the process block has the right chain
+    let process_count = ast.items.iter().filter(|i| matches!(i, TopLevelItem::Process(_))).count();
+    assert_eq!(process_count, 1, "Expected exactly 1 process block");
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 21: Process with filter call ───────────────────────────────────────
+
+#[test]
+fn test_parse_process_with_filter() {
+    // `process { input -> filter lp(freq: cutoff, q: 0.7) -> output }`
+    let src = concat!(
+        "plugin Filter {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  input -> filter lp(freq: cutoff, q: 0.7) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 22: Process with let binding ───────────────────────────────────────
+
+#[test]
+fn test_parse_process_with_let_binding() {
+    // let dry = input \n input -> gain(0.5) -> output
+    let src = concat!(
+        "plugin Gain {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  let dry = input\n",
+        "  input -> gain(0.5) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 23: Full file — plugin + params + process ──────────────────────────
+
+#[test]
+fn test_parse_full_file_plugin_params_process() {
+    let src = concat!(
+        "plugin Filter {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param cutoff_freq: Hz = 1000 [20..20000]\n",
+        "  param resonance: = 0.7 [0.1..10.0]\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  input -> filter lp(freq: cutoff_freq, q: resonance) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    let plugin_count = ast.items.iter().filter(|i| matches!(i, TopLevelItem::Plugin(_))).count();
+    let params_count = ast.items.iter().filter(|i| matches!(i, TopLevelItem::Params(_))).count();
+    let process_count = ast.items.iter().filter(|i| matches!(i, TopLevelItem::Process(_))).count();
+    assert_eq!(plugin_count, 1, "Expected 1 plugin");
+    assert_eq!(params_count, 1, "Expected 1 params block");
+    assert_eq!(process_count, 1, "Expected 1 process block");
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 24: Backward compat — existing gain plugin parses unchanged ────────
+
+#[test]
+fn test_backward_compat_gain_plugin() {
+    // An existing gain plugin file without params or process blocks
+    // should still parse with no errors
+    let src = concat!(
+        "plugin Gain {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "  sample_rate\n",
+        "}\n",
+        "\n",
+        "test gain_impulse {\n",
+        "  signal impulse\n",
+        "  assert signal_nonzero\n",
+        "  assert no_denormals\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    // No params or process blocks
+    let params_count = ast.items.iter().filter(|i| matches!(i, TopLevelItem::Params(_))).count();
+    let process_count = ast.items.iter().filter(|i| matches!(i, TopLevelItem::Process(_))).count();
+    assert_eq!(params_count, 0, "Expected 0 params blocks in gain plugin");
+    assert_eq!(process_count, 0, "Expected 0 process blocks in gain plugin");
     assert_debug_snapshot!(ast);
 }

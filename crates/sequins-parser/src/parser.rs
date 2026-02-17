@@ -21,6 +21,14 @@
 //    lexer level. The parser matches them by position/structure, then parse()
 //    validates the string content via span lookups.
 //  - Float literals ([1.0, 0.5] and tolerance 1e-6) use Token::Float or Token::Integer.
+//
+// Phase 4 DSP grammar:
+//  - `params { param name: Unit = default [min..max] }`
+//  - `process { input -> dsp_node -> ... -> output }`
+//  - DSP nodes: gain(N), filter mode(args), delay(args), osc waveform(args), adsr(args)
+//  - Chain expressions: nodes connected by `->` (Token::Arrow)
+//  - Named args: `(key: value_chain, ...)` where value_chain is a simple value
+//  - Let bindings: `let name = chain_expr`
 
 use chumsky::error::RichPattern;
 use chumsky::prelude::*;
@@ -30,8 +38,10 @@ use sequins_diagnostics::{DiagnosticBag, Phase};
 use sequins_lexer::Token;
 
 use crate::ast::{
-    Ast, AudioContext, IoDecl, IoKind, PluginBody, PluginDecl, SampleRateRef,
-    TestAssertion, TestDecl, TestSignal, TopLevelItem,
+    Ast, AudioContext, ChainExpr, DspNode, FilterMode, IoDecl, IoKind, LetBinding,
+    ParamDecl, ParamUnit, ParamsBlock, PluginBody, PluginDecl, ProcessBlock,
+    ProcessStatement, SampleRateRef, TestAssertion, TestDecl, TestSignal, TopLevelItem,
+    Waveform,
 };
 
 // ── Raw intermediate types (span-only, no &str) ────────────────────────────────
@@ -84,10 +94,102 @@ struct RawTest {
     span: SimpleSpan,
 }
 
+// ── Phase 4 raw intermediate types ─────────────────────────────────────────────
+
+/// Raw DSP node with span references instead of extracted strings.
+///
+/// All string content (filter mode names, waveform names, param names, etc.) is
+/// stored as spans into `src`. parse() converts these to typed DspNode values.
+#[derive(Clone)]
+enum RawDspNode {
+    /// `gain(float_span)` — literal gain value
+    Gain { value_span: FloatSpan, span: SimpleSpan },
+    /// `filter mode_span(args)` — filter with mode keyword span
+    FilterCall { mode_span: SimpleSpan, args: Vec<RawNamedArg>, span: SimpleSpan },
+    /// `delay(args)`
+    DelayCall { args: Vec<RawNamedArg>, span: SimpleSpan },
+    /// `osc waveform_span(args)`
+    OscCall { waveform_span: SimpleSpan, args: Vec<RawNamedArg>, span: SimpleSpan },
+    /// `adsr(args)`
+    AdsrCall { args: Vec<RawNamedArg>, span: SimpleSpan },
+    /// `input` or `input.left` / `input.right`
+    InputRef { channel_span: Option<SimpleSpan>, span: SimpleSpan },
+    /// `output`
+    OutputRef { span: SimpleSpan },
+    /// A bare snake_case identifier in chain position — param reference
+    ParamRef { name_span: SimpleSpan, span: SimpleSpan },
+    /// A literal float/integer value
+    LiteralFloat { value_span: FloatSpan, span: SimpleSpan },
+}
+
+/// A named argument in a DSP call: `key: value`
+#[derive(Clone)]
+struct RawNamedArg {
+    key_span: SimpleSpan,
+    value: RawArgValue,
+    #[allow(dead_code)] // span retained for future diagnostic use
+    span: SimpleSpan,
+}
+
+/// Simplified arg value — only simple atoms in argument position.
+/// Full chain expressions in args are not supported in Phase 4.
+#[derive(Clone)]
+enum RawArgValue {
+    /// A bare identifier (param reference) in arg value position
+    Ident(SimpleSpan),
+    /// A numeric literal in arg value position
+    Float(FloatSpan),
+}
+
+/// A raw chain expression: a sequence of RawDspNode connected by `->`.
+#[derive(Clone)]
+struct RawChainExpr {
+    nodes: Vec<RawDspNode>,
+    span: SimpleSpan,
+}
+
+/// A raw let binding.
+struct RawLetBinding {
+    name_span: SimpleSpan,
+    expr: RawChainExpr,
+    span: SimpleSpan,
+}
+
+/// A raw process statement.
+enum RawProcessStatement {
+    Let(RawLetBinding),
+    Chain(RawChainExpr),
+}
+
+/// A raw process block.
+struct RawProcessBlock {
+    statements: Vec<RawProcessStatement>,
+    span: SimpleSpan,
+}
+
+/// A raw param declaration.
+struct RawParamDecl {
+    name_span: SimpleSpan,
+    display_span: Option<SimpleSpan>,    // optional quoted string
+    unit_span: Option<SimpleSpan>,       // optional unit ident (Hz, db, ms)
+    default_span: FloatSpan,
+    range_min_span: FloatSpan,
+    range_max_span: FloatSpan,
+    span: SimpleSpan,
+}
+
+/// A raw params block.
+struct RawParamsBlock {
+    params: Vec<RawParamDecl>,
+    span: SimpleSpan,
+}
+
 /// Raw top-level item.
 enum RawItem {
     Plugin(RawPlugin),
     Test(RawTest),
+    Params(RawParamsBlock),
+    Process(RawProcessBlock),
 }
 
 // ── Public entry point ─────────────────────────────────────────────────────────
@@ -147,6 +249,20 @@ where
                         span: t.span,
                     })
                 }
+                RawItem::Params(pb) => {
+                    let params = pb.params
+                        .into_iter()
+                        .filter_map(|rp| convert_raw_param(rp, src, &mut bag))
+                        .collect();
+                    TopLevelItem::Params(ParamsBlock { params, span: pb.span })
+                }
+                RawItem::Process(rp) => {
+                    let statements = rp.statements
+                        .into_iter()
+                        .map(|stmt| convert_raw_process_statement(stmt, src))
+                        .collect();
+                    TopLevelItem::Process(ProcessBlock { statements, span: rp.span })
+                }
             })
             .collect();
 
@@ -154,6 +270,168 @@ where
     });
 
     (ast, bag)
+}
+
+// ── Conversion helpers (raw → typed) ──────────────────────────────────────────
+
+/// Convert a RawParamDecl to a typed ParamDecl using src for string extraction.
+fn convert_raw_param(raw: RawParamDecl, src: &str, _bag: &mut DiagnosticBag) -> Option<ParamDecl> {
+    let name = src[raw.name_span.start..raw.name_span.end].to_string();
+
+    let display_override = raw.display_span.map(|s| {
+        // Strip surrounding quotes from the string literal
+        let raw_str = &src[s.start..s.end];
+        raw_str.trim_matches('"').to_string()
+    });
+
+    // Resolve unit from span: "Hz" → Hz, "db" → Db, "ms" → Ms, else Linear
+    let unit = match raw.unit_span {
+        Some(s) => {
+            let unit_str = &src[s.start..s.end];
+            match unit_str {
+                "Hz" => ParamUnit::Hz,
+                "db" => ParamUnit::Db,
+                "ms" => ParamUnit::Ms,
+                _ => ParamUnit::Linear,
+            }
+        }
+        None => ParamUnit::Linear,
+    };
+
+    let default = parse_float_span(raw.default_span, src);
+    let range_min = parse_float_span(raw.range_min_span, src);
+    let range_max = parse_float_span(raw.range_max_span, src);
+
+    Some(ParamDecl {
+        name,
+        name_span: raw.name_span,
+        display_override,
+        unit,
+        default,
+        range_min,
+        range_max,
+        span: raw.span,
+    })
+}
+
+/// Parse a float value from a span in src (handles both Float and Integer tokens).
+fn parse_float_span(span: SimpleSpan, src: &str) -> f32 {
+    src[span.start..span.end].parse::<f32>().unwrap_or(0.0)
+}
+
+/// Convert a RawProcessStatement to a typed ProcessStatement.
+fn convert_raw_process_statement(stmt: RawProcessStatement, src: &str) -> ProcessStatement {
+    match stmt {
+        RawProcessStatement::Let(lb) => {
+            let name = src[lb.name_span.start..lb.name_span.end].to_string();
+            let expr = convert_raw_chain(lb.expr, src);
+            ProcessStatement::Let(LetBinding {
+                name,
+                name_span: lb.name_span,
+                expr,
+                span: lb.span,
+            })
+        }
+        RawProcessStatement::Chain(chain) => {
+            ProcessStatement::Chain(convert_raw_chain(chain, src))
+        }
+    }
+}
+
+/// Convert a RawChainExpr to a typed ChainExpr.
+fn convert_raw_chain(raw: RawChainExpr, src: &str) -> ChainExpr {
+    let nodes = raw.nodes.into_iter()
+        .map(|n| convert_raw_dsp_node(n, src))
+        .collect();
+    ChainExpr { nodes, span: raw.span }
+}
+
+/// Convert a RawDspNode to a typed DspNode.
+fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
+    match raw {
+        RawDspNode::Gain { value_span, span } => DspNode::Gain {
+            value: parse_float_span(value_span, src),
+            span,
+        },
+        RawDspNode::FilterCall { mode_span, args, span } => {
+            let mode_str = &src[mode_span.start..mode_span.end];
+            let mode = match mode_str {
+                "lp" => FilterMode::Lp,
+                "hp" => FilterMode::Hp,
+                "bp" => FilterMode::Bp,
+                "notch" => FilterMode::Notch,
+                _ => FilterMode::Lp, // default; type checker may warn
+            };
+            let typed_args = convert_named_args(args, src);
+            DspNode::FilterCall { mode, args: typed_args, span }
+        }
+        RawDspNode::DelayCall { args, span } => {
+            DspNode::DelayCall { args: convert_named_args(args, src), span }
+        }
+        RawDspNode::OscCall { waveform_span, args, span } => {
+            let wf_str = &src[waveform_span.start..waveform_span.end];
+            let waveform = match wf_str {
+                "sine" => Waveform::Sine,
+                "saw" => Waveform::Saw,
+                "square" => Waveform::Square,
+                "triangle" => Waveform::Triangle,
+                _ => Waveform::Sine, // default
+            };
+            DspNode::OscCall { waveform, args: convert_named_args(args, src), span }
+        }
+        RawDspNode::AdsrCall { args, span } => {
+            DspNode::AdsrCall { args: convert_named_args(args, src), span }
+        }
+        RawDspNode::InputRef { channel_span, span } => {
+            let channel = channel_span.map(|s| src[s.start..s.end].to_string());
+            DspNode::InputRef { channel, span }
+        }
+        RawDspNode::OutputRef { span } => DspNode::OutputRef { span },
+        RawDspNode::ParamRef { name_span, span } => DspNode::ParamRef {
+            name: src[name_span.start..name_span.end].to_string(),
+            span,
+        },
+        RawDspNode::LiteralFloat { value_span, span } => DspNode::LiteralFloat {
+            value: parse_float_span(value_span, src),
+            span,
+        },
+    }
+}
+
+/// Convert named argument list from raw to typed.
+/// Each arg value is a simple ChainExpr wrapping a single DspNode.
+fn convert_named_args(args: Vec<RawNamedArg>, src: &str) -> Vec<(String, ChainExpr)> {
+    args.into_iter().map(|arg| {
+        let key = src[arg.key_span.start..arg.key_span.end].to_string();
+        let node = match arg.value {
+            RawArgValue::Ident(s) => DspNode::ParamRef {
+                name: src[s.start..s.end].to_string(),
+                span: s,
+            },
+            RawArgValue::Float(s) => DspNode::LiteralFloat {
+                value: parse_float_span(s, src),
+                span: s,
+            },
+        };
+        let span = node_span(&node);
+        let chain = ChainExpr { nodes: vec![node], span };
+        (key, chain)
+    }).collect()
+}
+
+/// Extract the span from a DspNode (for wrapping single nodes in ChainExpr).
+fn node_span(node: &DspNode) -> SimpleSpan {
+    match node {
+        DspNode::Gain { span, .. }
+        | DspNode::FilterCall { span, .. }
+        | DspNode::DelayCall { span, .. }
+        | DspNode::OscCall { span, .. }
+        | DspNode::AdsrCall { span, .. }
+        | DspNode::InputRef { span, .. }
+        | DspNode::OutputRef { span }
+        | DspNode::ParamRef { span, .. }
+        | DspNode::LiteralFloat { span, .. } => *span,
+    }
 }
 
 /// Convert a RawAssertion to a typed TestAssertion using src for string validation.
@@ -341,20 +619,29 @@ fn token_display(tok: &Token) -> String {
 /// Returns Vec<RawItem> — name strings and float values extracted by parse()
 /// from src using the spans stored in RawItem variants.
 ///
-/// Grammar:
+/// Grammar (Phase 4 additions):
 ///   file              := newlines? top_level_item+ newlines?
-///   top_level_item    := plugin_decl | test_decl
+///   top_level_item    := plugin_decl | test_decl | params_block | process_block
 ///   plugin_decl       := 'plugin' NAME '{' body_items '}'
 ///   test_decl         := 'test' SNAKE NAME '{' test_body '}'
-///   body_items        := (body_item newlines+)* newlines?
-///   body_item         := io_decl | sample_rate_ref
-///   io_decl           := ('input'|'output') 'stereo'
-///   sample_rate_ref   := 'sample_rate'
-///   test_body         := 'signal' SNAKE newlines assert_line*
-///   assert_line       := 'assert' assertion newlines
-///   assertion         := SNAKE '[' float* ']' SNAKE float   (output_matches_reference)
-///                      | SNAKE '=' SNAKE                     (signal_nonzero = false)
-///                      | SNAKE                               (signal_nonzero | no_denormals)
+///   params_block      := 'params' '{' (param_decl newline)+ '}'
+///   process_block     := 'process' '{' process_stmt+ '}'
+///   param_decl        := 'param' SNAKE STRINGLIT? ':' IDENT? '=' float '[' float '..' float ']'
+///   process_stmt      := (let_binding | chain_expr) newline
+///   let_binding       := 'let' SNAKE '=' chain_expr
+///   chain_expr        := dsp_node ('->' dsp_node)*
+///   dsp_node          := gain_call | filter_call | delay_call | osc_call | adsr_call
+///                      | input_ref | output_ref | param_ref | literal_float
+///   gain_call         := 'gain' '(' float ')'
+///   filter_call       := 'filter' SNAKE '(' named_args ')'
+///   delay_call        := 'delay' '(' named_args ')'
+///   osc_call          := 'osc' SNAKE '(' named_args ')'
+///   adsr_call         := 'adsr' '(' named_args ')'
+///   input_ref         := 'input' ('.' SNAKE)?
+///   output_ref        := 'output'
+///   param_ref         := SNAKE  (any snake_case ident in chain position)
+///   named_args        := '(' (SNAKE ':' arg_value (',' SNAKE ':' arg_value)*)? ')'
+///   arg_value         := SNAKE | float
 ///
 /// SNAKE = Token::SnakeIdent. String content validated by parse() via spans.
 fn parser_raw<'src, I>() -> impl Parser<'src, I, Vec<RawItem>, extra::Err<Rich<'src, Token, SimpleSpan>>>
@@ -538,10 +825,249 @@ where
             })
         });
 
-    // ── Top-level: one or more plugin/test items ────────────────────────────────
+    // ── Phase 4: Named argument value ──────────────────────────────────────────
+    // arg value in DSP call: either a snake_case ident (param ref) or a float literal.
+    let arg_value = choice((
+        just(Token::SnakeIdent).map_with(|_, e| RawArgValue::Ident(e.span())),
+        just(Token::Float).map_with(|_, e| RawArgValue::Float(e.span())),
+        just(Token::Integer).map_with(|_, e| RawArgValue::Float(e.span())),
+    ));
+
+    // Named argument: `key: value`
+    let named_arg = just(Token::SnakeIdent)
+        .map_with(|_, e| e.span()) // key_span
+        .then_ignore(just(Token::Colon))
+        .then(arg_value)
+        .map_with(|(key_span, value), e| RawNamedArg {
+            key_span,
+            value,
+            span: e.span(),
+        });
+
+    // Named argument list: `( named_arg (, named_arg)* )?`
+    let named_args = named_arg
+        .separated_by(just(Token::Comma))
+        .allow_trailing()
+        .collect::<Vec<RawNamedArg>>()
+        .delimited_by(just(Token::LParen), just(Token::RParen));
+
+    // ── Phase 4: DSP node parsers ──────────────────────────────────────────────
+
+    // `gain(float)` — literal gain multiplier
+    let gain_call = just(Token::SnakeIdent) // "gain" — matched as SnakeIdent at lexer level
+        .ignore_then(
+            just(Token::Float).map_with(|_, e| e.span())
+                .or(just(Token::Integer).map_with(|_, e| e.span()))
+                .delimited_by(just(Token::LParen), just(Token::RParen))
+        )
+        .map_with(|value_span, e| RawDspNode::Gain { value_span, span: e.span() });
+
+    // `filter mode(named_args)` — filter node with mode keyword
+    let filter_call = just(Token::Filter)
+        .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // mode: lp/hp/bp/notch
+        .then(named_args.clone())
+        .map_with(|(mode_span, args), e| RawDspNode::FilterCall {
+            mode_span,
+            args,
+            span: e.span(),
+        });
+
+    // `delay(named_args)` — delay node
+    let delay_call = just(Token::Delay)
+        .ignore_then(named_args.clone())
+        .map_with(|args, e| RawDspNode::DelayCall { args, span: e.span() });
+
+    // `osc waveform(named_args)` — oscillator node
+    let osc_call = just(Token::Osc)
+        .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // waveform: sine/saw/square/triangle
+        .then(named_args.clone())
+        .map_with(|(waveform_span, args), e| RawDspNode::OscCall {
+            waveform_span,
+            args,
+            span: e.span(),
+        });
+
+    // `adsr(named_args)` — envelope node
+    // "adsr" is a SnakeIdent at the lexer level (not a keyword)
+    let adsr_call = just(Token::SnakeIdent) // "adsr"
+        .ignore_then(named_args.clone())
+        .map_with(|args, e| RawDspNode::AdsrCall { args, span: e.span() });
+
+    // `input` or `input.left` / `input.right`
+    let input_ref = just(Token::Input)
+        .ignore_then(
+            just(Token::Dot)
+                .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+                .or_not()
+        )
+        .map_with(|channel_span, e| RawDspNode::InputRef { channel_span, span: e.span() });
+
+    // `output`
+    let output_ref = just(Token::Output)
+        .map_with(|_, e| RawDspNode::OutputRef { span: e.span() });
+
+    // A bare snake_case ident in chain position is a param reference.
+    // Note: must come AFTER specific keyword parsers in the choice() order.
+    let param_ref = just(Token::SnakeIdent)
+        .map_with(|_, e| {
+            let span = e.span();
+            RawDspNode::ParamRef { name_span: span, span }
+        });
+
+    // A literal float/integer in chain position
+    let literal_float = choice((
+        just(Token::Float).map_with(|_, e| {
+            let span = e.span();
+            RawDspNode::LiteralFloat { value_span: span, span }
+        }),
+        just(Token::Integer).map_with(|_, e| {
+            let span = e.span();
+            RawDspNode::LiteralFloat { value_span: span, span }
+        }),
+    ));
+
+    // DSP node: try specific nodes first, then fall through to generic param_ref.
+    // Order matters: gain_call and adsr_call both start with SnakeIdent, so gain_call
+    // must be tried before param_ref. adsr_call is tried before param_ref too.
+    // filter_call, delay_call, osc_call start with reserved keyword tokens so they
+    // won't conflict with param_ref.
+    //
+    // gain_call vs adsr_call disambiguation: gain uses a plain float in parens,
+    // adsr uses named_args (key: value format). The parsers are structurally distinct.
+    // gain_call is tried first; if parens contain `key:` it fails and adsr_call succeeds.
+    //
+    // param_ref catches any remaining SnakeIdent (non-keyword identifier).
+    let dsp_node = choice((
+        filter_call,
+        delay_call,
+        osc_call,
+        gain_call,
+        adsr_call,
+        input_ref,
+        output_ref,
+        literal_float,
+        param_ref,
+    ));
+
+    // Chain expression: one or more DSP nodes connected by `->`.
+    let chain_expr = dsp_node.clone()
+        .then(
+            just(Token::Arrow)
+                .ignore_then(dsp_node.clone())
+                .repeated()
+                .collect::<Vec<RawDspNode>>()
+        )
+        .map_with(|(first, rest), e| {
+            let mut nodes = vec![first];
+            nodes.extend(rest);
+            RawChainExpr { nodes, span: e.span() }
+        });
+
+    // ── Phase 4: Process block ─────────────────────────────────────────────────
+
+    // `let name = chain_expr` binding
+    let let_binding = just(Token::Let)
+        .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+        .then_ignore(just(Token::Eq))
+        .then(chain_expr.clone())
+        .map_with(|(name_span, expr), e| RawLetBinding {
+            name_span,
+            expr,
+            span: e.span(),
+        });
+
+    // A process statement is either a let binding or a chain expression.
+    // Try let_binding first (it starts with `let` keyword, structurally distinct).
+    let process_stmt = choice((
+        let_binding.map(RawProcessStatement::Let),
+        chain_expr.clone().map(RawProcessStatement::Chain),
+    ));
+
+    // Process block body: zero or more statements, each terminated by newlines.
+    let process_body = optional_newlines.clone()
+        .ignore_then(
+            process_stmt
+                .then_ignore(newlines.clone())
+                .repeated()
+                .collect::<Vec<_>>()
+        )
+        .then_ignore(optional_newlines.clone());
+
+    let process_block = just(Token::Process)
+        .ignore_then(
+            process_body.delimited_by(just(Token::LBrace), just(Token::RBrace))
+        )
+        .map_with(|statements, e| {
+            RawItem::Process(RawProcessBlock { statements, span: e.span() })
+        });
+
+    // ── Phase 4: Params block ──────────────────────────────────────────────────
+
+    // `param name ["Display"]? : Unit? = default [min..max]`
+    // The unit is optional — "Hz" is a PascalIdent, "db"/"ms" are SnakeIdents.
+    // When unit is missing, the syntax is `param name : = default [min..max]`
+    // (colon still required, no unit before `=`).
+    //
+    // Unit token: PascalIdent (Hz) or SnakeIdent (db, ms, linear).
+    // Optional display override: a StringLit before the colon.
+    let unit_ident = choice((
+        just(Token::PascalIdent).map_with(|_, e| e.span()),
+        just(Token::SnakeIdent).map_with(|_, e| e.span()),
+    ));
+
+    let param_decl = just(Token::Param)
+        .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // name
+        .then(
+            // Optional display override: StringLit before the colon
+            just(Token::StringLit).map_with(|_, e| e.span()).or_not()
+        )
+        .then_ignore(just(Token::Colon))
+        .then(unit_ident.or_not()) // optional unit
+        .then_ignore(just(Token::Eq))
+        .then(float_val.clone()) // default value
+        .then(
+            // Range: [ min .. max ]
+            float_val.clone()
+                .then_ignore(just(Token::DotDot))
+                .then(float_val.clone())
+                .delimited_by(just(Token::LBracket), just(Token::RBracket))
+        )
+        .map_with(|((((name_span, display_span), unit_span), default_span), (range_min_span, range_max_span)), e| {
+            RawParamDecl {
+                name_span,
+                display_span,
+                unit_span,
+                default_span,
+                range_min_span,
+                range_max_span,
+                span: e.span(),
+            }
+        });
+
+    // Params block body: zero or more param decls, each terminated by newlines.
+    let params_body = optional_newlines.clone()
+        .ignore_then(
+            param_decl
+                .then_ignore(newlines.clone())
+                .repeated()
+                .collect::<Vec<_>>()
+        )
+        .then_ignore(optional_newlines.clone());
+
+    let params_block = just(Token::Params)
+        .ignore_then(
+            params_body.delimited_by(just(Token::LBrace), just(Token::RBrace))
+        )
+        .map_with(|params, e| {
+            RawItem::Params(RawParamsBlock { params, span: e.span() })
+        });
+
+    // ── Top-level: one or more plugin/test/params/process items ────────────────
     let top_level_item = choice((
         plugin_decl,
         test_decl,
+        params_block,
+        process_block,
     ));
 
     optional_newlines.clone()
