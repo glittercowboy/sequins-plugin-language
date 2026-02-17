@@ -1,0 +1,18 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: render_errors(&bag)
+---
+Object {
+    "diagnostics": Array [
+        Object {
+            "code": String("E0312"),
+            "hint": String("The name 'freq' was first declared at span 67..71 — rename one of them"),
+            "message": String("Duplicate param name 'freq' — each parameter must have a unique name"),
+            "phase": String("TypeChecker"),
+            "severity": String("Error"),
+            "span_end": Number(106),
+            "span_start": Number(102),
+        },
+    ],
+    "error_count": Number(1),
+}

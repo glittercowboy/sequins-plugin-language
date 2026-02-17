@@ -1,0 +1,18 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: render_errors(&bag)
+---
+Object {
+    "diagnostics": Array [
+        Object {
+            "code": String("E0311"),
+            "hint": String("Fix the range so that the minimum (20000) is less than the maximum (20)"),
+            "message": String("Param 'freq' has an empty or inverted range [20000 .. 20] — range_min must be less than range_max"),
+            "phase": String("TypeChecker"),
+            "severity": String("Error"),
+            "span_end": Number(93),
+            "span_start": Number(61),
+        },
+    ],
+    "error_count": Number(1),
+}

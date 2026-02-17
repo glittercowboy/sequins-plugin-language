@@ -1,6 +1,5 @@
 ---
 source: crates/sequins-types/tests/snapshots.rs
-assertion_line: 208
 expression: ast
 ---
 TypedAst {
@@ -27,4 +26,6 @@ TypedAst {
         audio_context: NonAudioPath,
     },
     tests: [],
+    params: [],
+    process: None,
 }

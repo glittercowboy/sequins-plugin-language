@@ -11,13 +11,11 @@
 //   E0303   Duplicate 'input' declaration (more than one)
 //   E0304   Duplicate 'output' declaration (more than one)
 //   E0350   Plugin name is not valid PascalCase (starts uppercase but wrong casing pattern)
-//   E0400   'param' reserved — Phase 4
-//   E0401   'filter' reserved — Phase 4
-//   E0402   'delay' reserved — Phase 4
-//   E0403   'osc' reserved — Phase 4
-//   E0404   'env' reserved — Phase 4
-//   E0405   'route' reserved — Phase 4
 //   E0406   'import' reserved — future use
+//
+//   E0310   param default value is outside [range_min..range_max]
+//   E0311   param range is empty or inverted (range_min >= range_max)
+//   E0312   duplicate param name within the same params block
 //
 // Design:
 //   - All errors are collected (no early exit) so Claude sees all issues at once
@@ -25,18 +23,23 @@
 //   - PascalCase validation auto-corrects the name for the hint
 //   - Reserved keyword scan runs on the raw token stream before parsing
 //   - test blocks are consumed by sequins-sim and passed through without type-checking
+//   - params/process blocks are validated and passed to TypedAst for IR lowering
 
 use sequins_diagnostics::{DiagnosticBag, Phase};
 use sequins_lexer::{lex, lex_vec, Token};
-use sequins_parser::{parse, Ast, IoDecl, IoKind, PluginBody, PluginDecl, TestDecl, TopLevelItem};
+use sequins_parser::{
+    parse, Ast, IoDecl, IoKind, ParamDecl, PluginBody, PluginDecl, ProcessBlock, TestDecl,
+    TopLevelItem,
+};
 
 use crate::context::resolve_audio_context;
 
 /// The typed AST produced by the type checker.
 ///
-/// Carries the validated plugin declaration (with AudioContext markers resolved)
-/// and any test declarations (passed through without type-checking — they are
-/// consumed by sequins-sim during `sequins test`, not by codegen).
+/// Carries the validated plugin declaration (with AudioContext markers resolved),
+/// any test declarations (passed through without type-checking — they are
+/// consumed by sequins-sim during `sequins test`), and Phase 4 params/process
+/// blocks that are passed to the IR lowering step.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedAst {
     /// The validated plugin declaration with resolved AudioContext markers.
@@ -44,6 +47,12 @@ pub struct TypedAst {
     /// Test declarations from the .sqns file (zero or more).
     /// Type checker does not validate test block contents — sequins-sim handles that.
     pub tests: Vec<TestDecl>,
+    /// Parameter declarations from the `params { ... }` block.
+    /// Empty vec if no params block is present (backward compat: synthesize gain).
+    pub params: Vec<ParamDecl>,
+    /// Signal routing from the `process { ... }` block.
+    /// None if no process block is present (backward compat: synthesize gain→output).
+    pub process: Option<ProcessBlock>,
 }
 
 /// Run the full lex → parse → type-check pipeline.
@@ -107,25 +116,66 @@ pub fn check_ast(ast: Ast, src: &str, filename: &str) -> (Option<TypedAst>, Diag
 ///
 /// Extracts exactly one PluginDecl from ast.items (error if zero or >1).
 /// Passes TestDecl items through to TypedAst.tests without validation.
+/// Extracts params and process blocks (at most one each) into TypedAst.
 fn check_ast_inner(
     ast: Ast,
     _src: &str,
     _filename: &str,
     bag: &mut DiagnosticBag,
 ) -> Option<TypedAst> {
-    // Extract plugins and tests from the top-level items
+    // Extract plugins, tests, params, and process from the top-level items
     let mut plugins: Vec<PluginDecl> = Vec::new();
     let mut tests: Vec<TestDecl> = Vec::new();
+    let mut params_blocks: Vec<sequins_parser::ParamsBlock> = Vec::new();
+    let mut process_blocks: Vec<ProcessBlock> = Vec::new();
 
     for item in ast.items {
         match item {
             TopLevelItem::Plugin(p) => plugins.push(p),
             TopLevelItem::Test(t) => tests.push(t),
-            // Phase 4 blocks: pass through without type-checking.
-            // Type checker for params/process is implemented in Plan 04-02/04-03.
-            TopLevelItem::Params(_) | TopLevelItem::Process(_) => {}
+            TopLevelItem::Params(pb) => params_blocks.push(pb),
+            TopLevelItem::Process(pb) => process_blocks.push(pb),
         }
     }
+
+    // Validate at most one params block
+    if params_blocks.len() > 1 {
+        let second = &params_blocks[1];
+        bag.error(
+            "E0303",
+            second.span.start,
+            second.span.end,
+            "Duplicate 'params' block — only one params block is allowed per file",
+            "Remove the duplicate params block",
+            Phase::TypeChecker,
+        );
+    }
+
+    // Validate at most one process block
+    if process_blocks.len() > 1 {
+        let second = &process_blocks[1];
+        bag.error(
+            "E0304",
+            second.span.start,
+            second.span.end,
+            "Duplicate 'process' block — only one process block is allowed per file",
+            "Remove the duplicate process block",
+            Phase::TypeChecker,
+        );
+    }
+
+    // Extract the params from the first params block (if any)
+    let params: Vec<ParamDecl> = params_blocks
+        .into_iter()
+        .next()
+        .map(|pb| pb.params)
+        .unwrap_or_default();
+
+    // Validate all param declarations
+    validate_param_decls(&params, bag);
+
+    // Extract the process block (if any) — take first, ignore duplicates after error
+    let process: Option<ProcessBlock> = process_blocks.into_iter().next();
 
     // Validate exactly one plugin
     match plugins.len() {
@@ -165,7 +215,7 @@ fn check_ast_inner(
     // Resolve AudioContext markers (even if there are errors — partial info is useful)
     resolve_audio_context(&mut plugin);
 
-    Some(TypedAst { plugin, tests })
+    Some(TypedAst { plugin, tests, params, process })
 }
 
 // ── Plugin name validation ─────────────────────────────────────────────────────
@@ -399,6 +449,79 @@ fn validate_io_declarations(plugin: &PluginDecl, bag: &mut DiagnosticBag) {
     }
 }
 
+// ── Param validation ──────────────────────────────────────────────────────────
+
+/// Validate all parameter declarations in a params block.
+///
+/// Checks performed:
+///   E0311: range_min >= range_max (empty/inverted range) — checked first so we can
+///          skip E0310 for inverted ranges (default-out-of-range is a misleading error
+///          when the range itself is malformed)
+///   E0310: default value outside [range_min..range_max]
+///   E0312: duplicate param name within the same params block
+fn validate_param_decls(params: &[ParamDecl], bag: &mut DiagnosticBag) {
+    let mut seen_names: Vec<(String, usize, usize)> = Vec::new(); // (name, span_start, span_end)
+
+    for param in params {
+        // E0311: inverted or empty range — check before E0310
+        if param.range_min >= param.range_max {
+            bag.error(
+                "E0311",
+                param.span.start,
+                param.span.end,
+                format!(
+                    "Param '{}' has an empty or inverted range [{} .. {}] — range_min must be less than range_max",
+                    param.name, param.range_min, param.range_max
+                ),
+                format!(
+                    "Fix the range so that the minimum ({}) is less than the maximum ({})",
+                    param.range_min, param.range_max
+                ),
+                Phase::TypeChecker,
+            );
+            // Still check for duplicates even on invalid params
+        } else {
+            // E0310: default value outside valid range
+            if param.default < param.range_min || param.default > param.range_max {
+                bag.error(
+                    "E0310",
+                    param.span.start,
+                    param.span.end,
+                    format!(
+                        "Param '{}' default value {} is outside the declared range [{} .. {}]",
+                        param.name, param.default, param.range_min, param.range_max
+                    ),
+                    format!(
+                        "Set the default to a value between {} and {}, or adjust the range",
+                        param.range_min, param.range_max
+                    ),
+                    Phase::TypeChecker,
+                );
+            }
+        }
+
+        // E0312: duplicate param name
+        if let Some((_, prev_start, prev_end)) = seen_names.iter().find(|(n, _, _)| n == &param.name) {
+            bag.error(
+                "E0312",
+                param.name_span.start,
+                param.name_span.end,
+                format!(
+                    "Duplicate param name '{}' — each parameter must have a unique name",
+                    param.name
+                ),
+                format!(
+                    "The name '{}' was first declared at span {}..{} — rename one of them",
+                    param.name, prev_start, prev_end
+                ),
+                Phase::TypeChecker,
+            );
+        } else {
+            seen_names.push((param.name.clone(), param.name_span.start, param.name_span.end));
+        }
+    }
+}
+
 // ── Reserved keyword scan ──────────────────────────────────────────────────────
 
 /// Scan the source token-by-token for reserved keywords and emit E04xx errors.
@@ -408,6 +531,9 @@ fn validate_io_declarations(plugin: &PluginDecl, bag: &mut DiagnosticBag) {
 ///
 /// The scan uses lex_vec() to get (Token, SimpleSpan) pairs without consuming
 /// the input for the parser.
+///
+/// Phase 4 note: param/filter/delay/osc/env/route are now ACTIVE keywords (not reserved).
+/// Only Token::Import remains reserved (E0406).
 fn scan_reserved_keywords(src: &str, bag: &mut DiagnosticBag) {
     let tokens = lex_vec(src);
 
@@ -417,7 +543,7 @@ fn scan_reserved_keywords(src: &str, bag: &mut DiagnosticBag) {
                 code,
                 span.start,
                 span.end,
-                format!("'{keyword}' is not supported in Phase 1"),
+                format!("'{keyword}' is not supported yet"),
                 format!("'{keyword}' is recognized Sequins syntax but not supported until {phase_hint}"),
                 Phase::TypeChecker,
             );
@@ -427,15 +553,12 @@ fn scan_reserved_keywords(src: &str, bag: &mut DiagnosticBag) {
 
 /// Returns (error_code, keyword_name, phase_hint) for reserved tokens, or None for normal tokens.
 ///
-/// Note: Token::Test is NOT reserved — test blocks are supported in Phase 3.
+/// Phase 4: Token::Param, Token::Filter, Token::Delay, Token::Osc, Token::Env, Token::Route
+/// are now ACTIVE Phase 4 keywords — they are NOT reserved and must not produce E04xx errors.
+///
+/// Only Token::Import remains reserved (E0406 — future use).
 fn reserved_keyword_info(token: &Token) -> Option<(&'static str, &'static str, &'static str)> {
     match token {
-        Token::Param  => Some(("E0400", "param",  "Phase 4")),
-        Token::Filter => Some(("E0401", "filter", "Phase 4")),
-        Token::Delay  => Some(("E0402", "delay",  "Phase 4")),
-        Token::Osc    => Some(("E0403", "osc",    "Phase 4")),
-        Token::Env    => Some(("E0404", "env",    "Phase 4")),
-        Token::Route  => Some(("E0405", "route",  "Phase 4")),
         Token::Import => Some(("E0406", "import", "a future release")),
         _ => None,
     }

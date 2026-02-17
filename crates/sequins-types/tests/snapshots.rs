@@ -148,15 +148,25 @@ fn duplicate_output_e0304() {
     let _ = typed_ast;
 }
 
-// ── Test 10: Reserved keyword 'param' → E0400 ────────────────────────────────
+// ── Test 10: 'param' inside plugin body → parse error (no longer E0400) ───────
+//
+// Phase 4: 'param' is now an active keyword, not reserved.
+// Using 'param' inside a plugin body (not a top-level params block) produces a
+// parser error (E0102 — unexpected token) rather than E0400 reserved error.
 
 #[test]
-fn reserved_keyword_param_e0400() {
+fn param_inside_plugin_body_parse_error() {
     let src = "plugin Gain {\n  input stereo\n  output stereo\n  param gain 0.5\n}";
     let (typed_ast, bag) = check(src, "test.sqns");
 
+    // Still has errors — just parse errors, not E0400
     assert!(bag.has_errors());
-    insta::assert_debug_snapshot!("reserved_keyword_param_errors", render_errors(&bag));
+    let codes: Vec<&str> = bag.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    assert!(
+        !codes.contains(&"E0400"),
+        "'param' must not produce E0400 in Phase 4 — it is an active keyword, got: {:?}", codes
+    );
+    insta::assert_debug_snapshot!("param_inside_plugin_body_errors", render_errors(&bag));
     let _ = typed_ast;
 }
 
@@ -270,4 +280,103 @@ fn plugin_decl_audio_context_resolved_to_non_audio_path() {
         AudioContext::NonAudioPath,
         "PluginDecl should have AudioContext::NonAudioPath after type checking"
     );
+}
+
+// ── Test 17: Param default out of range → E0310 ──────────────────────────────
+
+#[test]
+fn param_default_out_of_range_e0310() {
+    // default 50000 is above range_max 20000
+    let src = "plugin Filter {\n  input stereo\n  output stereo\n}\n\nparams {\n  param freq: Hz = 50000 [20..20000]\n}";
+    let (typed_ast, bag) = check(src, "test.sqns");
+
+    assert!(bag.has_errors());
+    let codes: Vec<&str> = bag.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    assert!(
+        codes.contains(&"E0310"),
+        "Expected E0310 for out-of-range default, got: {:?}", codes
+    );
+    insta::assert_debug_snapshot!("param_default_out_of_range_errors", render_errors(&bag));
+    let _ = typed_ast;
+}
+
+// ── Test 18: Param inverted range → E0311 ────────────────────────────────────
+
+#[test]
+fn param_inverted_range_e0311() {
+    // range_min 20000 >= range_max 20 — inverted
+    let src = "plugin Filter {\n  input stereo\n  output stereo\n}\n\nparams {\n  param freq: Hz = 440 [20000..20]\n}";
+    let (typed_ast, bag) = check(src, "test.sqns");
+
+    assert!(bag.has_errors());
+    let codes: Vec<&str> = bag.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    assert!(
+        codes.contains(&"E0311"),
+        "Expected E0311 for inverted range, got: {:?}", codes
+    );
+    insta::assert_debug_snapshot!("param_inverted_range_errors", render_errors(&bag));
+    let _ = typed_ast;
+}
+
+// ── Test 19: Valid params block → no errors ───────────────────────────────────
+
+#[test]
+fn valid_params_block_no_errors() {
+    let src = "plugin Filter {\n  input stereo\n  output stereo\n}\n\nparams {\n  param freq: Hz = 440 [20..20000]\n  param q: Linear = 0.7 [0.1..10.0]\n}";
+    let (typed_ast, bag) = check(src, "test.sqns");
+
+    assert!(!bag.has_errors(), "Expected no errors but got: {:?}", bag.diagnostics());
+    let ast = typed_ast.unwrap();
+    assert_eq!(ast.params.len(), 2, "Expected 2 params");
+    assert_eq!(ast.params[0].name, "freq");
+    assert_eq!(ast.params[1].name, "q");
+}
+
+// ── Test 20: Duplicate param name → E0312 ────────────────────────────────────
+
+#[test]
+fn param_duplicate_name_e0312() {
+    let src = "plugin Filter {\n  input stereo\n  output stereo\n}\n\nparams {\n  param freq: Hz = 440 [20..20000]\n  param freq: Ms = 10 [1..1000]\n}";
+    let (typed_ast, bag) = check(src, "test.sqns");
+
+    assert!(bag.has_errors());
+    let codes: Vec<&str> = bag.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    assert!(
+        codes.contains(&"E0312"),
+        "Expected E0312 for duplicate param name, got: {:?}", codes
+    );
+    insta::assert_debug_snapshot!("param_duplicate_name_errors", render_errors(&bag));
+    let _ = typed_ast;
+}
+
+// ── Test 21: Valid process block → no errors ─────────────────────────────────
+
+#[test]
+fn valid_process_block_no_errors() {
+    let src = "plugin Filter {\n  input stereo\n  output stereo\n}\n\nprocess {\n  input -> output\n}";
+    let (typed_ast, bag) = check(src, "test.sqns");
+
+    assert!(!bag.has_errors(), "Expected no errors but got: {:?}", bag.diagnostics());
+    let ast = typed_ast.unwrap();
+    assert!(ast.process.is_some(), "Expected process block in TypedAst");
+}
+
+// ── Test 22: param/filter/delay/osc/env are not reserved in Phase 4 ──────────
+
+#[test]
+fn phase4_keywords_not_reserved() {
+    // A valid .sqns with params and process blocks using Phase 4 keywords
+    let src = "plugin Filter {\n  input stereo\n  output stereo\n}\n\nparams {\n  param cutoff: Hz = 1000 [20..20000]\n}";
+    let (typed_ast, bag) = check(src, "test.sqns");
+
+    // No E0400-E0404 reserved errors
+    let codes: Vec<&str> = bag.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    for code in &["E0400", "E0401", "E0402", "E0403", "E0404", "E0405"] {
+        assert!(
+            !codes.contains(code),
+            "Phase 4 keyword must not produce {} reserved error, got: {:?}", code, codes
+        );
+    }
+    assert!(!bag.has_errors(), "Expected no errors but got: {:?}", bag.diagnostics());
+    assert!(typed_ast.is_some());
 }

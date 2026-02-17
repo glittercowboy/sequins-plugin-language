@@ -1,6 +1,5 @@
 ---
 source: crates/sequins-types/tests/snapshots.rs
-assertion_line: 43
 expression: typed_ast.unwrap()
 ---
 TypedAst {
@@ -27,4 +26,6 @@ TypedAst {
         audio_context: NonAudioPath,
     },
     tests: [],
+    params: [],
+    process: None,
 }

@@ -1,0 +1,18 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: render_errors(&bag)
+---
+Object {
+    "diagnostics": Array [
+        Object {
+            "code": String("E0310"),
+            "hint": String("Set the default to a value between 20 and 20000, or adjust the range"),
+            "message": String("Param 'freq' default value 50000 is outside the declared range [20 .. 20000]"),
+            "phase": String("TypeChecker"),
+            "severity": String("Error"),
+            "span_end": Number(95),
+            "span_start": Number(61),
+        },
+    ],
+    "error_count": Number(1),
+}
