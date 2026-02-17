@@ -18,7 +18,10 @@ use indoc::formatdoc;
 ///
 /// Updated intentionally. The generated Cargo.lock in the plugin project
 /// provides full reproducibility. Never use a floating "master" ref.
-const NIH_PLUG_REV: &str = "7ec69d0";
+///
+/// Updated from research-phase placeholder (7ec69d0 was invalid) to verified
+/// current HEAD of robbert-vdh/nih-plug as of 2026-02-17.
+const NIH_PLUG_REV: &str = "28b149ec4d62757d0b448809148a0c3ca6e09a95";
 
 /// Generate the top-level Cargo.toml for the plugin Cargo workspace.
 ///
@@ -27,9 +30,13 @@ const NIH_PLUG_REV: &str = "7ec69d0";
 ///   - xtask workspace member
 ///   - nih_plug git dependency pinned to a known-good rev
 pub fn cargo_toml(crate_name: &str) -> String {
+    // The plugin package lives at the workspace root, so it is implicitly included
+    // as a workspace member — do NOT list it in [workspace] members. Listing the
+    // root package as a member path causes Cargo to look for a subdirectory with
+    // that name, which does not exist. Only non-root members (xtask) are listed.
     formatdoc! {r#"
         [workspace]
-        members = ["{crate_name}", "xtask"]
+        members = ["xtask"]
         resolver = "2"
 
         [package]
@@ -52,25 +59,46 @@ pub fn cargo_toml(crate_name: &str) -> String {
 ///
 /// nih-plug's bundler reads this file to name the .vst3 bundle correctly.
 /// The display name is shown in the DAW plugin list.
+///
+/// Format: nih_plug_xtask parses bundler.toml as `HashMap<crate_name, PackageConfig>`.
+/// The table key MUST be the crate name (e.g., `[gainplugin]`), NOT `[package.metadata.bundler]`.
+/// Setting `name` overrides the .vst3 bundle directory name (displayed in the DAW).
 pub fn bundler_toml(crate_name: &str, display_name: &str) -> String {
     formatdoc! {r#"
-        [package.metadata.bundler]
+        [{crate_name}]
         name = "{display_name}"
-        plugin_id = "{crate_name}"
     "#,
-        display_name = display_name,
         crate_name = crate_name,
+        display_name = display_name,
     }
+}
+
+/// Generate the .cargo/config.toml for the generated plugin workspace.
+///
+/// Registers `cargo xtask` as an alias for `cargo run --package xtask --`.
+/// Without this, `cargo xtask bundle` fails with "no such command: xtask".
+/// This is the standard cargo xtask convention.
+pub fn cargo_config_toml() -> String {
+    formatdoc! {r#"
+        [alias]
+        xtask = "run --package xtask --"
+    "#}
 }
 
 /// Generate the xtask entry point source (xtask/src/main.rs).
 ///
 /// Delegates entirely to nih_plug_xtask::main() which handles
 /// the `cargo xtask bundle` subcommand for VST3 bundling.
+///
+/// nih_plug_xtask::main() returns Result<(), anyhow::Error> — propagate
+/// via std::process::exit on error so cargo receives a non-zero exit code.
 pub fn xtask_main_rs() -> String {
     formatdoc! {r#"
         fn main() {{
-            nih_plug_xtask::main()
+            if let Err(err) = nih_plug_xtask::main() {{
+                eprintln!("xtask error: {{err:#}}");
+                std::process::exit(1);
+            }}
         }}
     "#}
 }

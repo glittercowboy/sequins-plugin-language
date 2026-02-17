@@ -3,7 +3,7 @@ source: crates/sequins-codegen/tests/snapshots.rs
 expression: output
 ---
 [workspace]
-members = ["gainplugin", "xtask"]
+members = ["xtask"]
 resolver = "2"
 
 [package]
@@ -15,4 +15,4 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "7ec69d0" }
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "28b149ec4d62757d0b448809148a0c3ca6e09a95" }

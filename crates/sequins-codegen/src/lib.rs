@@ -28,6 +28,8 @@ use std::path::Path;
 /// Creates the following structure:
 /// ```text
 /// {output_dir}/
+///   .cargo/
+///     config.toml       — registers `cargo xtask` alias
 ///   Cargo.toml          — workspace with xtask member, cdylib, nih_plug dep
 ///   bundler.toml        — maps crate name to VST3 display name
 ///   src/
@@ -55,8 +57,17 @@ pub fn write_project(graph: &SfgGraph, output_dir: &Path) -> std::io::Result<()>
     // Create directory structure.
     let src_dir = output_dir.join("src");
     let xtask_src_dir = output_dir.join("xtask").join("src");
+    let cargo_config_dir = output_dir.join(".cargo");
     fs::create_dir_all(&src_dir)?;
     fs::create_dir_all(&xtask_src_dir)?;
+    fs::create_dir_all(&cargo_config_dir)?;
+
+    // Write .cargo/config.toml — registers `cargo xtask` alias.
+    // Without this, `cargo xtask bundle` fails: "no such command: xtask".
+    fs::write(
+        cargo_config_dir.join("config.toml"),
+        template::cargo_config_toml(),
+    )?;
 
     // Write Cargo.toml (top-level workspace + plugin crate config).
     fs::write(
