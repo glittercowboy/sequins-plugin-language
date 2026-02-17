@@ -1,0 +1,12 @@
+[package]
+name = "sequins-codegen"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sequins-ir = { path = "../sequins-ir" }
+indoc = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+sequins-types = { path = "../sequins-types" }
