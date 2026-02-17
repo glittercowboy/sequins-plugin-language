@@ -1,0 +1,18 @@
+---
+source: crates/sequins-codegen/tests/snapshots.rs
+expression: output
+---
+[workspace]
+members = ["gainplugin", "xtask"]
+resolver = "2"
+
+[package]
+name = "gainplugin"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "7ec69d0" }

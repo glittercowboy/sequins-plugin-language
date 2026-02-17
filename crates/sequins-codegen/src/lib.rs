@@ -20,6 +20,7 @@ pub mod template;
 pub use emit::emit_plugin;
 
 use sequins_ir::SfgGraph;
+use std::fs;
 use std::path::Path;
 
 /// Write a complete generated Cargo project to the output directory.
@@ -38,7 +39,48 @@ use std::path::Path;
 /// ```
 ///
 /// The caller is responsible for running `rustfmt --edition 2021` on
-/// `src/lib.rs` after this function returns.
-pub fn write_project(_graph: &SfgGraph, _output_dir: &Path) -> std::io::Result<()> {
-    todo!()
+/// `{output_dir}/src/lib.rs` after this function returns. This function
+/// does NOT run rustfmt — that is the CLI layer's concern (Plan 02-03).
+///
+/// # Errors
+/// Returns `Err` if any file or directory creation fails. Partial output
+/// may be written on failure — callers should clean up the output directory
+/// on error if idempotency is required.
+pub fn write_project(graph: &SfgGraph, output_dir: &Path) -> std::io::Result<()> {
+    let crate_name = graph.crate_name();
+    // Display name is the PascalCase plugin name (e.g., "GainPlugin").
+    // The bundler.toml maps this to the .vst3 bundle display name.
+    let display_name = graph.plugin_name();
+
+    // Create directory structure.
+    let src_dir = output_dir.join("src");
+    let xtask_src_dir = output_dir.join("xtask").join("src");
+    fs::create_dir_all(&src_dir)?;
+    fs::create_dir_all(&xtask_src_dir)?;
+
+    // Write Cargo.toml (top-level workspace + plugin crate config).
+    fs::write(
+        output_dir.join("Cargo.toml"),
+        template::cargo_toml(&crate_name),
+    )?;
+
+    // Write bundler.toml (maps crate name to .vst3 display name).
+    fs::write(
+        output_dir.join("bundler.toml"),
+        template::bundler_toml(&crate_name, display_name),
+    )?;
+
+    // Write the generated plugin source.
+    fs::write(src_dir.join("lib.rs"), emit_plugin(graph))?;
+
+    // Write xtask Cargo.toml.
+    fs::write(
+        output_dir.join("xtask").join("Cargo.toml"),
+        template::xtask_cargo_toml(&crate_name),
+    )?;
+
+    // Write xtask entry point.
+    fs::write(xtask_src_dir.join("main.rs"), template::xtask_main_rs())?;
+
+    Ok(())
 }

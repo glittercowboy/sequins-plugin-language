@@ -1,0 +1,7 @@
+---
+source: crates/sequins-codegen/tests/snapshots.rs
+expression: output
+---
+[package.metadata.bundler]
+name = "GainPlugin"
+plugin_id = "gainplugin"
