@@ -7,7 +7,7 @@
 // Snapshots are stored in tests/snapshots/ by insta.
 // Run `cargo insta review` after adding new tests to accept snapshots.
 
-use sequins_types::{check, TypedAst};
+use sequins_types::check;
 use sequins_diagnostics::DiagnosticBag;
 
 // ── Helper: render diagnostics to JSON string for snapshotting ───────────────
