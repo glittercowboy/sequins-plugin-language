@@ -395,6 +395,67 @@ fn test_no_mutex_in_generated_code() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// QUAL-01 regression guard tests
+// ---------------------------------------------------------------------------
+//
+// These tests lock the byte-identical output of gain.sqns and osc_adsr.sqns
+// as ground truth for the v1.1 refactor. Any codegen change that alters output
+// for either fixture will fail here and require explicit snapshot review before
+// acceptance.
+//
+// The fixtures are the canonical integration test path:
+//   .sqns source → sequins_types::check → sequins_ir::lower → sequins_codegen::emit_plugin
+
+/// Parse, type-check, lower, and emit a fixture .sqns file through the full pipeline.
+///
+/// Returns the generated Rust plugin source as a String.
+/// Panics if the fixture cannot be read, fails type checking, or fails lowering.
+fn emit_from_fixture(fixture_name: &str) -> String {
+    let path = format!(
+        "{}/../../tests/fixtures/{}",
+        env!("CARGO_MANIFEST_DIR"),
+        fixture_name
+    );
+    let src = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("Cannot read fixture {fixture_name}: {e}"));
+    let (typed_opt, bag) = sequins_types::check(&src, fixture_name);
+    assert!(
+        !bag.has_errors(),
+        "fixture {fixture_name} has type errors: {:?}",
+        bag.diagnostics()
+    );
+    let typed = typed_opt.unwrap();
+    let graph = sequins_ir::lower(&typed, fixture_name);
+    sequins_codegen::emit_plugin(&graph)
+}
+
+/// QUAL-01: Regression guard for gain.sqns codegen output.
+///
+/// Snapshots the byte-identical output of the full pipeline for gain.sqns.
+/// This test MUST remain green through all v1.1 codegen changes. If the
+/// snapshot diverges, review the diff carefully — either accept the change
+/// (explicit regression review) or revert the codegen change.
+#[test]
+fn test_qual01_gain_fixture_byte_identical() {
+    // QUAL-01: ground truth snapshot — must stay byte-identical through v1.1 changes.
+    let output = emit_from_fixture("gain.sqns");
+    insta::assert_snapshot!("qual01_gain_fixture", output);
+}
+
+/// QUAL-01: Regression guard for osc_adsr.sqns codegen output.
+///
+/// Snapshots the byte-identical output of the full pipeline for osc_adsr.sqns.
+/// This test MUST remain green through all v1.1 codegen changes. If the
+/// snapshot diverges, review the diff carefully — either accept the change
+/// (explicit regression review) or revert the codegen change.
+#[test]
+fn test_qual01_osc_adsr_fixture_byte_identical() {
+    // QUAL-01: ground truth snapshot — must stay byte-identical through v1.1 changes.
+    let output = emit_from_fixture("osc_adsr.sqns");
+    insta::assert_snapshot!("qual01_osc_adsr_fixture", output);
+}
+
 /// Verify that emit_plugin() dispatches correctly for Phase 4 graphs with param_decls.
 ///
 /// A Phase 4 plugin (non-empty param_decls) must produce code that:
