@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 4 of 4 (DSP Stdlib + Reference Plugin) — IN PROGRESS
-Plan: 3 of 4 in current phase — COMPLETE
-Status: Phase 04 plan 03 complete — codegen emits FloatParam/DSP process bodies, sim interpreter handles all 5 DSP primitives with 6 reference tests
-Last activity: 2026-02-17 — Plan 04-03 complete (FloatRange per unit, biquad codegen, multi-node sim routing, 6 DSP reference tests, 21 sim tests pass)
+Plan: 4 of 4 in current phase — TASK 1 COMPLETE, AWAITING LOGIC PRO VALIDATION (Task 2 checkpoint)
+Status: Phase 04 plan 04 Task 1 complete — SequinsDelay.vst3 built and installed, pluginval strictness 5 passed; awaiting Lex to validate in Logic Pro
+Last activity: 2026-02-17 — Plan 04-04 Task 1 complete (stereo_delay.sqns written, gain(param) fix, DSP state fields, initialize(), buffer write-back; 1b54a17)
 
-Progress: [█████████████████] 94%
+Progress: [████████████████████] 97%
 
 ## Performance Metrics
 
@@ -30,7 +30,7 @@ Progress: [█████████████████] 94%
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
 | 03-signal-flow-graph-dsp-simulation | 3 of 3 | ~34 min | 11.3 min |
-| 04-dsp-stdlib-reference-plugin | 3 of 4 | ~46 min | 15.3 min |
+| 04-dsp-stdlib-reference-plugin | 4 of 4 (Task 1 done) | ~53 min | 13.3 min |
 
 **Recent Trend:**
 - Last 5 plans: 12 min
@@ -106,6 +106,10 @@ Recent decisions affecting current work:
 - [04-03]: adsr_live gate protocol: gate=0 first sample initializes release_start to time=0; attack triggers when release_start >= 0 && gate > 0. Without initial gate=0, envelope stays silent
 - [04-03]: NodeIndex re-exported from sequins-ir for sequins-sim multi-node routing — avoids direct petgraph dep in sequins-sim
 - [04-03]: Multi-node signal routing uses HashMap<NodeIndex, Vec<f32>>; predecessor signals summed; zero-input nodes (osc, adsr) ignore predecessor signal
+- [04-04]: gain(param_name) requires DspNode::GainParam — gain_call parser only accepted literal floats; added gain_call_param branch for SnakeIdent in parens
+- [04-04]: Phase 4 plugin struct auto-emits DSP state fields based on SFG node presence (delay_buf, biquad state, sample_rate) — these persist across process() calls
+- [04-04]: initialize() captures host sample_rate into self.sample_rate — process() has no direct access to buffer_config.sample_rate in nih-plug API
+- [04-04]: Output node writes *out_l/*out_r back to buffer — nih-plug in-place processing requires explicit write-back; earlier code had only a comment here
 
 ### Pending Todos
 
@@ -120,5 +124,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 04-03-PLAN.md — codegen FloatParam/DSP process bodies, sim interpreter all 5 DSP primitives, 6 reference tests, 21 sim tests pass
-Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-04-PLAN.md
+Stopped at: 04-04-PLAN.md Task 1 complete (stereo_delay.sqns built, installed, pluginval OK) — awaiting checkpoint:human-verify Task 2 (Logic Pro validation)
+Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-04-PLAN.md (Task 2 — Logic Pro validation)
