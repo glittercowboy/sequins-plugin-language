@@ -1,251 +1,324 @@
 # Feature Research
 
-**Domain:** AI-native audio programming language + VST3 compiler (Sequins)
+**Domain:** AI-native audio programming language — v1.1 Ship-Ready Language milestone
 **Researched:** 2026-02-17
-**Confidence:** MEDIUM-HIGH (VST3 protocol: HIGH via official docs; language design features: MEDIUM via ecosystem analysis; AI-native patterns: MEDIUM, still emerging)
+**Confidence:** HIGH (DSP primitives and routing patterns from DSPRelated, CCRMA, official Faust docs); MEDIUM (AU/CLAP format coverage from official sources + community confirmation); HIGH (RT-safety mechanisms from LLVM RTSan docs and Rust RFC)
 
 ---
 
-## Context: What Sequins Actually Is
+## Context: What v1.1 Must Unlock
 
-Sequins is not a plugin. It is a **language + compiler** that outputs VST3 plugins. This shapes every feature decision:
+v1.0 proved linear effects work: `input -> filter -> gain -> output` compiles to a real VST3.
+v1.1's job is to expand the expression surface so the full range of standard audio effects can be built — chorus, compressor, reverb, phaser, distortion, gates, limiters, noise-based textures, and more.
 
-- Features split across two surfaces: the **language** (what AI writes) and the **compiled output** (what DAWs consume)
-- "Table stakes" means different things on each surface: the language must cover what DSP authors need; the output must satisfy what hosts require
-- Many features that feel like table stakes (e.g. preset management) are actually handled by the VST3 spec and nih-plug — Sequins just needs to wire them up correctly, not reinvent them
+Every v1.1 feature exists to unblock a category of effect that v1.0 cannot express.
+
+### Feature Categories
+
+The v1.1 scope splits into five categories:
+
+| Category | What It Unlocks |
+|----------|----------------|
+| **Routing** | Parallel paths, feedback loops, signal math — unlocks dry/wet, reverb, chorus |
+| **DSP Primitives** | LFO, envelope follower, allpass, waveshaper, DC blocker, noise — unlocks modulation effects, compressors, distortion, phaser, reverb |
+| **Plugin Formats** | AU + CLAP output — triples DAW coverage |
+| **Safety** | RT-safety compile enforcement, `raw_dsp {}` escape hatch — fulfills two-layer architecture promise |
+| **Toolchain** | Latency declaration — enables lookahead effects |
 
 ---
 
 ## Feature Landscape
 
-### Table Stakes — Language Layer (What the DSL Must Express)
+### Table Stakes (Users Expect These)
 
-Features the DSL must support or it cannot author real plugins. Missing these = the language cannot produce working output.
-
-| Feature | Why Expected | Complexity | Notes |
-|---------|--------------|------------|-------|
-| Signal routing syntax | Core of all DSP — chain processors declaratively (`osc -> filter -> gain -> output`) | MEDIUM | Faust uses `:` for sequential, `,` for parallel. Sequins should use `->` for readability. Signal graph is the program. |
-| Numeric parameter declaration | Every plugin has knobs — freq, gain, threshold. Parameters need: name, type, min, max, default, unit | LOW | nih-plug FloatParam/IntParam/BoolParam/EnumParam are the underlying types. DSL declares these in one readable line. |
-| Sample rate access | DSP math depends on sample rate (Hz to coefficient conversions, period calculations) | LOW | Must be a first-class value in scope during signal processing, not an imperative call |
-| Audio I/O bus declaration | Plugin must declare how many audio inputs/outputs it has | LOW | VST3 requires bus definitions. DSL wraps this in one declarative statement: `inputs: stereo, outputs: stereo` |
-| Built-in DSP primitives | Oscillators, filters, delays, envelopes are the vocabulary of audio — without them every plugin starts from scratch | MEDIUM | Faust stdlib has 400+ functions. Start smaller: sine osc, biquad filter, delay line, ADSR. These cover 80% of plugins. |
-| Block processing model | Audio arrives in buffers, not sample-by-sample — DSP code must be callable per-buffer | LOW | nih-plug handles this. DSL hides the buffer iteration loop — signal graph is called once per buffer conceptually. |
-| Constant-time guarantee (no allocation) | Real-time audio callback cannot allocate memory — this is a hard constraint | HIGH | Rust's type system + borrow checker can enforce no-alloc in audio path. Language design must structurally prevent allocation in the signal path. This is the key differentiator of building on Rust. |
-| State persistence (plugin save/load) | DAW must be able to save and restore plugin state across sessions | MEDIUM | VST3 requires `getState`/`setState`. nih-plug handles serialization. DSL must mark which parameters are persisted (default: all named parameters). |
-| Bypass support | Every plugin must support being bypassed by the host | LOW | VST3 spec requires bypass. nih-plug provides a bypass parameter. DSL generates this automatically — no author action needed. |
-| Plugin metadata | Category (Effect/Instrument), name, vendor, version, unique ID | LOW | VST3 requires this for discovery. DSL provides a `plugin` block with these as first-class fields. |
-
-### Table Stakes — Compiled Output Layer (What the VST3 Must Do)
-
-These are VST3 protocol requirements. The compiler must generate conformant output. Authors never write this — the compiler emits it.
+Features that producers and AI authors expect. Missing these = the language cannot express standard effects.
 
 | Feature | Why Expected | Complexity | Notes |
 |---------|--------------|------------|-------|
-| IComponent + IAudioProcessor implementation | Mandatory VST3 interfaces — without these the plugin won't load | HIGH | nih-plug implements these. Sequins generates nih-plug Rust code. Complexity is in getting the code generation right. |
-| Variable buffer size handling | VST3 hosts can send any buffer size including 1 sample — plugin must not assume fixed size | MEDIUM | nih-plug handles this. Sequins codegen must not hardcode buffer sizes. |
-| Parameter automation | Host can automate every parameter by ID across time | LOW | nih-plug provides `#[id = "..."]` stable parameter IDs. Sequins generates these from parameter names. |
-| `setupProcessing` / `setActive` lifecycle | Host calls these before and after processing — plugin must handle state transitions correctly | MEDIUM | nih-plug handles. Sequins-generated code calls any language-level `prepare` hooks. |
-| Latency reporting | Plugin must report processing latency via `getLatencySamples` | LOW | Default 0 for most effects. Sequins provides a `latency:` declaration for lookahead effects. |
-| Thread safety (audio vs UI thread) | Parameter changes come from UI thread, processing on audio thread — must not race | HIGH | nih-plug's atomic parameter system handles this. Sequins must not allow shared mutable state between layers. |
-
-### Table Stakes — Developer Experience (What the Language Toolchain Must Provide)
-
-Features authors (AI + humans) need to work with the language. Missing these = the workflow breaks.
-
-| Feature | Why Expected | Complexity | Notes |
-|---------|--------------|------------|-------|
-| Rich compiler errors | AI iterates on compiler output — vague errors cause hallucinations and circular attempts | MEDIUM | Elm-style errors: "Line 12: `cutoff` is not connected to any output — signal chains must reach `output`". This is Sequins' most important DX feature. |
-| Near-instant recompile | AI feedback loop requires <5s compile → load → test cycle. Slow compile breaks the iteration rhythm | LOW | Rust incremental compilation handles this once the compiler caches its own output. Sequins compiler itself must avoid slow operations. |
-| DSP simulation mode (no DAW needed) | AI needs to test DSP logic without spinning up a DAW — run `sequins test plugin.sq` to validate signal math | MEDIUM | Render a block of audio to a .wav or check signal values. Enables TDD of DSP algorithms. This is the development inner loop. |
-| Single-command build | `sequins build` → produces a loadable .vst3 bundle. No Cargo.toml editing, no cmake, no Xcode | LOW | Wraps `cargo xtask bundle`. Sequins handles all build boilerplate. Author writes .sq file, gets .vst3. |
-| Structural error prevention | The language itself should prevent common audio bugs — not report them after compilation | HIGH | Examples: signal chain not connected to output (static check), denormal-prone patterns (warn), allocation in signal path (compile error). The type system is the safety net. |
+| **Parallel signal paths** (split/merge) | Every plugin with a dry/wet knob requires parallel routing — one path processes, one stays dry. Chorus, reverb, all modulation effects need this. Without it the v1.0 dry/wet bug cannot be fixed. | MEDIUM | Faust models this with `<:` (split) and `:>` (merge/sum). Sequins needs declarative keywords: `split` and `merge`. Split duplicates the signal; merge sums. The IR already uses petgraph DAG — this is adding fan-out and fan-in node types. |
+| **True dry/wet mix** | Producers universally expect 0% = fully dry (original signal unaffected), 100% = fully wet (only processed). The current v1.0 behavior where 0% = muted is a known bug. | LOW | Requires parallel routing first. Once split/merge exists, dry/wet is a parallel path with a crossfade at merge. No new language syntax — it's a fixable codegen pattern for the existing `mix` parameter. |
+| **Multi-waveform LFO** | LFO is the universal modulation source. Every modulation effect — tremolo, vibrato, auto-wah, phaser sweeps, chorus pitch variation — is an LFO connected to a parameter. Producers expect: sine, triangle, square, sawtooth at minimum. | MEDIUM | Rate and depth are the core parameters. Waveform select is a third (enum). Sequins DSL: `lfo(waveform: sine, rate: 2.0, depth: 0.5)`. Output is a control signal (not audio) that feeds into parameter modulation. |
+| **Feedback mechanism** | Delay with feedback, reverb, comb filters, and flangers all require the output to feed back into the input. Without feedback, only memoryless effects are expressible. | HIGH | The hardest routing feature. All feedback loops in digital audio require at minimum a 1-sample delay (Faust enforces this via the `~` operator with implicit 1-sample delay). The SFG IR cycle detection must be modified: feedback edges are allowed ONLY when they include an explicit delay node. The compiler must enforce this. Sequins DSL: `feedback(node, gain: 0.5)` wraps a node with its own delay line. |
+| **Signal math operations** | `mix(a, b, 0.5)` to blend signals, `add(a, b)` for summing parallel paths, `multiply(signal, lfo_output)` for amplitude modulation. These are the connective tissue of complex signal graphs. | LOW | These are utility nodes with no state. Codegen is trivial. The main design decision is syntax: treat as function-call primitives or as operators (`+`, `*`)? Recommend function calls for AI clarity: `mix(dry, wet, param_mix)`. |
+| **Envelope follower** | The building block of every dynamics processor. An envelope follower tracks the amplitude of a signal over time (with configurable attack and release) and produces a control signal. Required for compressors, gates, auto-wah, and any effect that responds to input dynamics. | MEDIUM | Two parameters: attack_ms and release_ms. Output: amplitude 0.0–1.0. Implementation: exponential moving average (IIR smoothing). The critical design point is that the output is a control signal, not audio — it feeds parameter values, not the audio path directly. |
+| **Allpass filter** | The primary building block of phaser effects and reverb algorithms. Allpass passes all frequencies at equal gain but shifts phase differently per frequency. A series of allpass filters sweeping together creates a phaser. Schroeder reverb uses allpass + comb filter combinations. | MEDIUM | First-order or second-order IIR. Parameters: coefficient (controls phase shift frequency). In reverb: coefficient determines reverb density. In phaser: sweep coefficient with LFO. Sequins DSL: `allpass(coefficient: 0.7)`. |
+| **Waveshaper (soft clipper / saturator)** | The building block of all distortion and saturation effects. Maps input amplitude through a nonlinear transfer function (tanh, soft clip, tube saturation curves). Essential for any effect with "warmth," "drive," or "grit." | MEDIUM | Core implementation: apply a per-sample transfer function to the signal. The industry-standard curve is `tanh(drive * x)` for soft clipping. Parameters: drive (pre-gain), curve type (soft/medium/hard), output gain. Waveshaping introduces DC offset — must be followed by DC blocker in most cases. |
+| **DC blocker** | DC offset in audio causes clicker in speakers, amplifier saturation, and incorrect behavior in dynamics processing. Feedback paths and waveshapers both introduce DC. The DC blocker removes it. It is a table-stakes companion to feedback paths and waveshapers. | LOW | Implementation: single-pole high-pass filter with very low cutoff (~10 Hz). Coefficients: `y[n] = x[n] - x[n-1] + 0.995 * y[n-1]`. Zero parameters needed — it always runs. Sequins DSL: `dc_blocker`. Can be auto-inserted after `waveshaper` and `feedback` in codegen if compiler detects the pattern. |
+| **Noise generator** | Used in drum synthesis (white noise for hi-hats and snares), texture layers (pink noise adds presence), test signal generation, and as a synthesis input for subtractive synthesis. Standard primitive in every audio toolkit. | LOW | Two types: white noise (uniform random per sample) and pink noise (filtered white to -3dB/octave roll-off). Parameters: type (white/pink), gain. Rust: `rand::random::<f32>()` for white noise; pink noise requires a 3-pole IIR filter or Voss-McCartney algorithm. Note: `rand` crate must be verified as no-alloc in the audio path. |
+| **Latency declaration** | Lookahead effects (limiters, look-ahead compressors, linear-phase EQs) require the DAW to delay all other tracks to stay in sync. The plugin reports its latency in samples. Without this, lookahead effects cause time-alignment problems in a mix. | LOW | In nih-plug, latency is reported through the `ProcessContext`. Sequins DSL: `latency: 256 // samples`. The compiler emits the correct nih-plug call. This is a declaration-only feature — the actual lookahead buffer management is the author's responsibility (or done in `raw_dsp {}`). |
+| **AU (Audio Unit) format output** | Logic Pro only loads AU plugins. Logic is the dominant DAW on macOS — the Sequins target platform. Without AU, Sequins plugins are invisible to Logic users. This is blocking for the stated target market. | HIGH | nih-plug does NOT natively support AU. The path is: `sequins build --au` → generate CLAP output → wrap with `clap-wrapper` crate → produces AUv2 bundle. This requires bundling `CLAP_WRAPPER_AUV2_SDK` at build time and generating a correct `Info.auv2.plist`. The complexity is real: build infrastructure more than language changes. |
+| **CLAP format output** | CLAP is supported by Bitwig, Reaper, and FL Studio. It has open-source MIT licensing and thread-pool support. nih-plug has native CLAP support via `nih_export_clap!()` macro — this is the easiest of the three new formats. | LOW | nih-plug already generates CLAP from the same plugin struct. Sequins codegen adds `nih_export_clap!()` alongside `nih_export_vst3!()`. The `cargo xtask bundle` command already handles CLAP bundling. This is a code generation change, not an architecture change. |
 
 ---
 
 ### Differentiators (Competitive Advantage)
 
-Features that make Sequins distinct from Faust, Cmajor, and raw nih-plug. These are where Sequins wins.
+Features that set Sequins apart from Faust, Cmajor, and hand-rolled nih-plug for the v1.1 scope.
 
 | Feature | Value Proposition | Complexity | Notes |
 |---------|-------------------|------------|-------|
-| AI-optimized syntax — one canonical form | AI generates more reliable code when there is exactly one way to express each concept. Faust has 5 composition operators + functional style; Cmajor has C-family flexibility; both create choice. Sequins has no choice — one way to declare a parameter, one way to route, one way to structure a plugin. | MEDIUM | Design constraint, not a feature to build. Every syntax decision asks: "Is there only one obvious way to write this?" Validated by having Claude generate 10 variations of a simple plugin — they should be identical. |
-| Self-documenting parameter syntax | Parameter declarations read like human-readable specs: `param freq: Hz = 440 [20..20000]`. AI reads this, humans read this, the compiler reads this. No magic constants. | LOW | Medium-high leverage: this single feature makes AI-generated plugins more auditable and self-correcting. |
-| Structural real-time safety | The signal path is a type-checked zone — `unsafe` Rust is required to break RT constraints. Allocation, blocking, locks in the signal path are compile errors, not runtime crashes. No other audio language offers this — Faust trusts the author, Cmajor doesn't enforce. | HIGH | This is the most technically difficult differentiator. Requires Rust's ownership + a custom linting pass or type-level constraint. Worth the effort — it's the "correct by construction" promise. |
-| Rust escape hatch with defined boundary | `raw_dsp { ... }` block drops to safe Rust with access to nih-plug internals. The boundary is explicit and visible. Faust has no escape hatch. Cmajor has FFI but no clean boundary in the language. | MEDIUM | The escape hatch exists for the 10% of plugins that need custom DSP (waveshaping tables, convolution, ML inference). Language declares the boundary; compiler enforces it. |
-| "Prove the plugin" workflow | `sequins test` runs the plugin against a test signal and reports: output is non-zero, no denormals, latency matches declaration, parameters respond in range. One command validates correctness. | MEDIUM | This is the AI feedback loop formalized. No other audio DSL provides a test harness. Cmajor has a runner but no assertion framework. |
-| Error messages written for AI | Errors include: what's wrong, which line, what the valid alternatives are, and a correction hint. Not "expected token" — "Parameter `freq` has no output connection. Add `-> output` to the signal chain." | LOW | Implementation cost is low (just write better strings). Value is high — this is what makes Claude reliable at Sequins. |
-| Standard library sized for v1 scope | Sequins stdlib covers: 3-4 oscillator types, biquad filter with mode switch (LP/HP/BP/notch), delay line, ADSR envelope, utility gain/mix nodes. That's enough to build 80% of common plugins. Faust's stdlib is 400+ functions — overwhelming for AI first exposure. | MEDIUM | Smaller is better for v1. AI explores fewer options, makes fewer mistakes. Library can grow. |
+| **Feedback with enforced 1-sample delay** | Every audio language that allows feedback paths must solve the algebraic loop problem (computing current output requires knowing current output). Faust enforces a 1-sample delay implicitly via the `~` operator. Sequins should do the same: `feedback(node, gain)` compiles to a delay-line-wrapped feedback path, never an algebraic loop. Competitors that don't enforce this produce undefined behavior or crashes. | HIGH | This is both a safety feature and a differentiator. The compile-time check that a feedback path contains at least one sample of delay is what separates a reliable tool from a footgun. This must be enforced in the IR layer (petgraph cycle detection + delay node presence check). |
+| **RT-safety compile enforcement** | The signal processing path in a plugin must never allocate memory, take locks, or call blocking system functions. If it does, the DAW audio thread glitches or crashes. Currently Sequins reserves RT-safety zones in the AST but does not enforce them. v1.1 should emit a compile error if allocation-capable constructs appear in the signal path. | HIGH | Two approaches: (1) compile-time: type-level constraints on what can appear in the signal graph; (2) runtime: integrate RTSan (`rtsan-standalone-rs` crate) into `sequins test` to catch violations during simulation. Recommend runtime-in-test as the initial implementation — feasible in v1.1. Full compile-time enforcement is a v2 goal. **RTSan is the right tool.** It's available for Rust via the `rtsan-standalone-rs` crate (standalone wrapper around LLVM RTSan). It works on macOS. It catches malloc, free, mutex calls at runtime with stack traces. Add it to `sequins test` first. |
+| **`raw_dsp {}` escape hatch** | Some DSP algorithms cannot be expressed in Sequins' declarative model — convolution reverbs, neural network inference, custom lookup tables, SIMD-optimized FFTs. The escape hatch drops to safe Rust with access to the nih-plug process context. This makes Sequins a viable tool for the 10% of plugins that need custom algorithms, not just the 90% that standard primitives cover. | MEDIUM | The escape hatch is an opaque node in the signal graph: it takes N inputs and produces M outputs, but its internal computation is raw Rust code the compiler does not analyze. The boundary is: RT-safety enforcement does not apply inside `raw_dsp {}`. The author is responsible. The compiler should warn when a `raw_dsp {}` block is present: "raw_dsp block detected — RT-safety is author's responsibility inside this block." |
+| **Auto DC-blocker insertion** | Waveshaping and feedback paths commonly introduce DC offset that authors forget to handle. Sequins can detect the pattern (waveshaper followed by a mixing node, or feedback path without a DC blocker) and insert a DC blocker automatically with a compiler warning: "DC offset possible after waveshaper — inserting dc_blocker. Add dc_blocker explicitly to suppress this warning." | LOW | Pure analysis pass over the signal graph — no new IR nodes needed. This is a quality-of-life feature that prevents a common "why does my distortion sound wrong at 0% input" bug. No other audio language does this automatically. |
+| **Control signal type system** | LFO and envelope follower outputs are control signals — they modulate parameters but should not be routed directly to audio output. A type error when routing an LFO output to `output` directly ("LFO produces a control signal, not audio. Use it as a parameter modifier.") prevents a class of bugs where modulation signals end up in the audio path. | MEDIUM | Requires adding a `ControlSignal` type distinct from `AudioSignal` in the type checker. The `->` operator validates that connected nodes have compatible signal types. This is a type system extension, not just a syntax addition. |
 
 ---
 
-### Anti-Features (Deliberately NOT Building in v1)
+### Anti-Features (Commonly Requested, Often Problematic)
 
-Features that seem necessary but should be deferred or avoided entirely.
-
-| Anti-Feature | Why Avoid | What to Do Instead |
-|--------------|-----------|-------------------|
-| Declarative GUI system | GUI is a separate domain — layout, rendering, platform APIs. Mixing GUI into the language v1 explodes scope. Every existing audio language (Faust, Cmajor, SuperCollider) either omits GUI entirely or delegates to a separate framework. | Use nih-plug's auto-generated parameter UI for v1. It's ugly but functional. The "prove the concept" plugin doesn't need custom UI to demonstrate the language works. |
-| MIDI instrument support (note-on/off, polyphony) | Polyphonic instruments require voice management, note stealing, portamento — a complete sub-system. v1 is effects-first (audio in → audio out). | Defer to v2. v1 proves the language with effects. Instruments are a milestone 2 expansion. |
-| Modulation routing system | CV/LFO modulation systems require a graph of control signals separate from audio signals — a second signal path. Faust doesn't have this. Cmajor handles it via events. | Defer. v1 parameters are static (host-automated or knob-set). Modulation routing is v2. |
-| Multi-bus / sidechain | Plugins with sidechain inputs (e.g. sidechain compressor) require multiple audio buses — significantly more complex routing declarations and host compatibility work. | Declare stereo main I/O only for v1. Sidechain is a v2 feature. |
-| LSP / IDE support | Language server protocol requires parsing, type-checking, and symbol tracking incrementally — a separate codebase from the compiler. High value but not blocking the language itself. | Defer explicitly. v1 is CLI-only. AI uses `sequins build` and reads error output. |
-| Plugin installer / code signing | Notarization, Gatekeeper, package distribution — this is a build pipeline, not a language feature. | Developer mode only for v1: copy .vst3 to plugin folder manually. Commercial distribution pipeline is milestone 2. |
-| Multiple compilation backends (AU, CLAP, LV2) | Each format has a different host model — supporting multiple in v1 multiplies codegen surface area. VST3 alone is enough to prove the language. | VST3 only for v1. Other formats share the same frontend (parser, type checker) and only differ in codegen backend. Add backends one at a time in later milestones. |
-| Hot-reload / live-coding | Live coding requires a running DSP engine that swaps code mid-stream — a runtime architecture, not a compiler architecture. This is what SuperCollider and Chuck specialize in. Sequins is a compiler. | Sequins compiles to native plugins loaded by a DAW. Fast recompile achieves a similar workflow without the hot-reload runtime complexity. |
-| Plugin preset browser UI | Preset management is handled by the DAW, not the plugin language. VST3 standardizes preset format (.vstpreset). | nih-plug handles preset save/load automatically. No DSL feature needed. |
-| Visual / dataflow patching | Max/MSP and Pure Data's visual paradigm is powerful but requires a separate tool. Sequins is text-first because text is what AI generates. | Text DSL only. The declarative `->` routing syntax is the textual equivalent of patch cables. |
+| Anti-Feature | Why Requested | Why Problematic | Alternative |
+|--------------|---------------|-----------------|-------------|
+| **Full modulation routing system (CV matrix)** | Producers want to connect any LFO to any parameter dynamically, like a modular synthesizer's CV matrix | This requires a second complete signal graph running in parallel to the audio graph, with its own scheduling, type system, and expression — effectively doubling the language scope | v1.1 adds LFO and envelope follower as DSP primitives that are statically wired at compile time. Dynamic modulation routing (any mod to any param at runtime) is v2.0. |
+| **Arbitrary feedback (no delay requirement)** | Algebraic loops exist in analog circuitry — some authors want to replicate feedback circuits that have no inherent delay | Digital feedback without at least 1 sample of delay creates an algebraic loop — the computation is undefined, producing NaN or requiring an iterative solver (Newton-Raphson), which is not RT-safe | Enforce that all feedback paths include at minimum a 1-sample delay. Document this constraint as a digital limitation. Authors who need analog-style feedback (e.g. Moog filter resonance) implement it via a biquad, which models the feedback internally. |
+| **Stereo-independent processing** | Advanced effects want to process left and right channels differently (mid-side processing, Haas effect) | Requires declaring two parallel signal chains, one per channel, which explodes the routing graph and forces the language to understand channel identity | Defer to v2. v1.1 assumes all processing is identical per channel (stereo = process each channel through the same graph). Mid-side requires a matrix transform primitive and channel-aware routing. |
+| **Sidechain inputs** | Compressors with external sidechain, vocoders, and ducking effects require a second audio input bus | Multi-bus plugin architecture requires separate bus declarations, separate audio buffers in the process loop, and bus routing in the signal graph — significant scope | v1.1 is single stereo I/O only. Sidechain support is a dedicated milestone requiring bus declaration syntax and multi-buffer codegen. |
+| **LFO syncing to host BPM** | Producers want LFO rates in musical values (1/4 note, 1/8 note) synced to project tempo | Requires reading host transport information (BPM, time signature, playhead position) — a new set of host API calls and a new declaration type for tempo-synced rates | The `lfo` primitive takes a rate in Hz for v1.1. Tempo sync requires a `tempo_sync` modifier that the compiler resolves using host transport info. Defer to v1.2 as a modifier to the LFO primitive. |
+| **Pink noise via exact Voss-McCartney** | Pink noise requires a multi-pole filter approximation — some request the exact Voss-McCartney random octave algorithm | Voss-McCartney uses multiple random values combined, requires careful state management with multiple counters — complexity exceeds value for a primitive | Implement pink noise with a simple 3-pole IIR filter approximation. The filter approach is indistinguishable in practice and RT-safe. If exact spectral accuracy is required, `raw_dsp {}` is the right tool. |
+| **AAX format (Pro Tools)** | Pro Tools users want to use Sequins plugins | AAX requires a commercial license from Avid and a proprietary SDK — it cannot be open-source distributed, and requires Pro Tools-certified signing | Out of scope permanently at the Sequins language level. Authors can use clap-wrapper or other wrapper tools if they need AAX, but Sequins will not generate AAX. |
 
 ---
 
 ## Feature Dependencies
 
 ```
-VST3 Build Output
-    └──requires──> Plugin metadata block (name, vendor, ID, category)
-    └──requires──> Audio I/O bus declaration
-    └──requires──> At least one parameter OR zero-parameter output
-    └──requires──> Signal chain connected to output
+Parallel signal paths (split/merge)
+    └──required by──> True dry/wet fix
+    └──required by──> Chorus, flangers, reverb (all need wet path + dry path)
+    └──required by──> Signal math operations (mix/add/multiply have no meaning without branching)
 
-Signal routing syntax
-    └──requires──> Built-in DSP primitives (to route between)
-    └──requires──> Audio I/O bus declaration (to connect to)
+Feedback mechanism
+    └──requires──> Parallel signal paths (feedback is a special case of routing)
+    └──requires──> DC blocker (feedback accumulates DC offset)
+    └──requires──> At least 1-sample implicit delay (enforced by compiler)
+    └──enables──> Delay with feedback, reverb, comb filter, flanger
 
-Built-in DSP primitives
-    └──requires──> Sample rate access (filter coefficients depend on it)
+Multi-waveform LFO
+    └──requires──> Control signal type system (LFO output ≠ audio output)
+    └──enables──> Tremolo (LFO -> gain), vibrato (LFO -> delay time), phaser (LFO -> allpass coefficient)
 
-Structural real-time safety
-    └──requires──> Rust type system (allocation-free zone via types)
-    └──enhances──> Signal routing syntax (safety applies to the signal graph)
+Envelope follower
+    └──requires──> Control signal type system
+    └──enables──> Compressor (envelope follower -> gain), gate (envelope follower -> threshold gate), auto-wah
 
-DSP simulation / test mode
-    └──requires──> Signal routing syntax (must be able to run the graph)
-    └──requires──> Built-in DSP primitives (must be testable)
-    └──enhances──> Structural real-time safety (can assert no denormals in test output)
+Allpass filter
+    └──enables──> Phaser (series allpass + LFO sweep)
+    └──enables──> Reverb (allpass + comb filter combinations)
+    └──requires nothing new from routing layer
 
-Rich compiler errors
-    └──requires──> Parser + type checker (errors come from analysis passes)
-    └──enhances──> All other language features (errors surface violation of any feature contract)
+Waveshaper
+    └──requires──> DC blocker (waveshaping introduces DC offset)
+    └──enables──> Distortion, saturation, soft clipping, tube emulation
 
-Rust escape hatch
-    └──requires──> Signal routing syntax (escape hatch is an opaque node in the graph)
-    └──conflicts──> Structural real-time safety (escape hatch code is author's responsibility for RT safety)
+DC blocker
+    └──no dependencies (simple IIR, stateless constructor)
+    └──companion to──> Waveshaper, Feedback mechanism
+
+Noise generator
+    └──no dependencies
+    └──enables──> Drum synthesis (noise -> filter), texture layers, test signals
+
+RT-safety enforcement (RTSan in sequins test)
+    └──requires──> DSP simulation mode (sequins test) — already exists in v1.0
+    └──enhances──> All signal path features (catches violations at test time)
+
+raw_dsp {} escape hatch
+    └──requires──> Signal routing (escape hatch is an opaque graph node)
+    └──conflicts──> RT-safety enforcement (RT safety not enforced inside raw_dsp block)
+    └──enables──> Convolution reverb, ML inference, SIMD DSP, custom lookup tables
+
+Latency declaration
+    └──no dependencies (declaration only — author manages actual lookahead buffer)
+    └──enables──> Lookahead compressors, linear-phase EQ, lookahead limiters
+
+AU format output
+    └──requires──> CLAP format output (AU is generated by wrapping CLAP via clap-wrapper)
+    └──requires──> clap-wrapper build infrastructure + AUv2 SDK
+
+CLAP format output
+    └──requires──> nih-plug CLAP export (already supported by nih-plug)
+    └──requires──> Sequins codegen emitting nih_export_clap!() macro
 ```
 
 ### Dependency Notes
 
-- **Plugin metadata requires nothing** — it's a declaration block, can be built first. Good starting point for compiler development.
-- **Signal routing is the core primitive** — everything else connects to it. Build routing before DSP primitives.
-- **DSP primitives require sample rate access** — must solve sample rate injection before building filter primitives.
-- **Structural real-time safety requires careful design** — easiest to build into the type system from the start, very hard to add later. This must be designed in before codegen is finalized.
-- **Escape hatch conflicts with real-time safety** — the boundary must be explicit: code inside `raw_dsp {}` is marked "author's responsibility" and the compiler stops enforcing RT constraints at that boundary. The conflict is managed by making it visible.
+- **CLAP before AU**: AU is generated by wrapping CLAP via the `clap-wrapper` crate. CLAP output must ship first and be verified before AU wrapping can work. Implement CLAP in the same phase as VST3 codegen changes; implement AU in the following phase.
+- **Parallel routing before feedback**: Feedback is a cycle in the signal graph — a special case of routing. The petgraph IR must handle fan-in/fan-out before it can handle cycles.
+- **DC blocker ships with waveshaper**: Any plugin that uses waveshaping will need DC blocking. Ship them together. Consider auto-insertion by the compiler.
+- **LFO + envelope follower require control signal type**: To prevent routing LFO output directly to `output`, the type system must distinguish audio signals from control signals. This type system work gates both features.
+- **RT-safety enforcement does not block other features**: RTSan-in-test is additive to `sequins test`. Other features can ship before RT enforcement is in place.
 
 ---
 
-## MVP Definition
+## MVP Definition for v1.1
 
-### Launch With (v1 — Prove the Language)
+### Launch With (v1.1 — Ship-Ready Language)
 
-Minimum needed to build one complete, real plugin that compiles and loads in a DAW.
+Minimum needed to unlock the full range of standard audio effects.
 
-- [ ] Plugin metadata block (`plugin` declaration with name, vendor, unique ID, category) — enables host to see the plugin
-- [ ] Stereo audio I/O declaration — enables audio to flow through the plugin
-- [ ] Parameter declaration syntax (Float, Bool, Enum types) — enables at least one knob/switch
-- [ ] Signal routing syntax with `->` chain notation — enables wiring processors together
-- [ ] 4-6 built-in DSP primitives (gain, biquad filter, delay, sine oscillator, ADSR) — enough to build a real plugin
-- [ ] Sample rate access in signal path — enables frequency-correct DSP math
-- [ ] `sequins build` single-command build to .vst3 bundle — enables loading in DAW
-- [ ] Rich compiler errors with line numbers and correction hints — enables AI iteration
-- [ ] Bypass auto-generated by compiler — satisfies VST3 protocol requirement
-- [ ] State persistence (all named parameters serialized) — enables DAW project save/load
-- [ ] `sequins test` DSP simulation mode — enables TDD of signal algorithms
-- [ ] One complete reference plugin built in Sequins (e.g. a parametric EQ band or a simple delay) — proves concept
+- [ ] **Parallel signal paths** (split/merge + signal math) — fixes dry/wet bug, enables all parallel effects
+- [ ] **Feedback mechanism** (with enforced 1-sample delay) — enables delay+feedback, reverb building blocks, flanger
+- [ ] **Multi-waveform LFO** (sine, triangle, square, sawtooth, rate, depth) — enables tremolo, phaser, chorus, vibrato
+- [ ] **Envelope follower** (attack_ms, release_ms) — enables compressor, gate, auto-wah
+- [ ] **Allpass filter** — enables phaser, reverb building block
+- [ ] **Waveshaper** (tanh curve, drive param) — enables distortion, saturation, soft clipping
+- [ ] **DC blocker** — companion to waveshaper and feedback paths
+- [ ] **Noise generator** (white + pink) — enables drum synthesis, texture, test signals
+- [ ] **CLAP format output** — expands DAW support (Bitwig, Reaper, FL Studio)
+- [ ] **AU format output** — enables Logic Pro (primary macOS DAW, critical for target market)
+- [ ] **`raw_dsp {}` escape hatch** — delivers on two-layer architecture promise
+- [ ] **RT-safety enforcement** (RTSan in `sequins test`) — catches RT violations during development
+- [ ] **Latency declaration** (`latency: N`) — enables lookahead effects
+- [ ] **True dry/wet fix** — fix existing v1.0 known bug using new parallel routing
 
-### Add After Validation (v1.x)
+### Add After Validation (v1.2)
 
-Add when the core language is validated with real plugin authors (AI-directed).
-
-- [ ] Expanded stdlib: waveshaper, more filter modes, chorus/flanger primitives — expands expressible plugin types
-- [ ] Rust escape hatch (`raw_dsp {}` block) — enables custom DSP beyond stdlib
-- [ ] Structural real-time safety enforcement (compile error on allocation in signal path) — enforces the key safety guarantee
-- [ ] Latency declaration (`latency: N samples`) — enables lookahead effects like limiters
+- [ ] **LFO tempo sync** — musical rate values (1/4, 1/8 note) synced to host BPM
+- [ ] **Auto DC-blocker insertion** — compiler inserts dc_blocker after waveshaper automatically
+- [ ] **Control signal type system** — formal type distinction between audio and control signals (may be needed earlier if LFO routing bugs emerge)
+- [ ] **Expanded waveshaper curves** — soft/medium/hard/asymmetric, user-defined curve via lookup table in `raw_dsp {}`
 
 ### Future Consideration (v2+)
 
-Defer until language is validated and milestone 2 begins.
-
-- [ ] AU format backend — same frontend, new codegen target
-- [ ] CLAP format backend — same frontend, new codegen target
-- [ ] MIDI instrument support (note events, polyphony) — enables synths
-- [ ] Declarative GUI system — enables custom plugin UIs
-- [ ] LSP / IDE integration — enables autocomplete and inline errors
-- [ ] Windows / Linux targets — cross-platform compilation
-- [ ] Modulation routing system — enables CV/LFO connections between parameters
-- [ ] Sidechain / multi-bus support — enables dynamics plugins with sidechain inputs
+- [ ] **Full modulation routing system** — dynamic CV matrix connecting any mod source to any target
+- [ ] **Sidechain / multi-bus support** — enables proper sidechain compressors
+- [ ] **Mid-side processing** — channel-aware routing for stereo manipulation
+- [ ] **Compile-time RT-safety enforcement** — formal type-level constraints (vs. runtime RTSan)
+- [ ] **MIDI instrument support** — polyphony, note events, synth architecture
 
 ---
 
 ## Feature Prioritization Matrix
 
-| Feature | User Value | Implementation Cost | Priority |
-|---------|------------|---------------------|----------|
-| Plugin metadata block | HIGH | LOW | P1 |
-| Audio I/O declaration | HIGH | LOW | P1 |
-| Parameter declaration syntax | HIGH | LOW | P1 |
-| Signal routing syntax (`->`) | HIGH | MEDIUM | P1 |
-| 4-6 built-in DSP primitives | HIGH | MEDIUM | P1 |
-| `sequins build` single command | HIGH | LOW | P1 |
-| Rich compiler errors | HIGH | LOW | P1 |
-| Bypass auto-generation | HIGH | LOW | P1 |
-| State persistence | HIGH | LOW | P1 |
-| DSP simulation / test mode | HIGH | MEDIUM | P1 |
-| One complete reference plugin | HIGH | MEDIUM | P1 |
-| Sample rate access in signal path | HIGH | LOW | P1 |
-| Structural real-time safety | HIGH | HIGH | P2 (design now, enforce in v1.x) |
-| Rust escape hatch | MEDIUM | MEDIUM | P2 |
-| Expanded stdlib | MEDIUM | MEDIUM | P2 |
-| Latency declaration | LOW | LOW | P2 |
-| AU/CLAP backends | HIGH | HIGH | P3 (v2) |
-| Declarative GUI system | HIGH | HIGH | P3 (v2) |
-| MIDI instrument support | HIGH | HIGH | P3 (v2) |
-| LSP / IDE integration | MEDIUM | HIGH | P3 (v2) |
+| Feature | User Value | Implementation Cost | Priority | Blocks |
+|---------|------------|---------------------|----------|--------|
+| Parallel signal paths (split/merge) | HIGH | MEDIUM | P1 | Dry/wet fix, chorus, reverb |
+| True dry/wet fix | HIGH | LOW | P1 (after split/merge) | Producer expectation |
+| Signal math (mix, add, multiply) | HIGH | LOW | P1 | All parallel effects |
+| Feedback mechanism | HIGH | HIGH | P1 | Delay+FB, reverb, flanger |
+| DC blocker | HIGH | LOW | P1 (ship with FB + waveshaper) | Feedback stability |
+| CLAP format output | HIGH | LOW | P1 | Bitwig, Reaper, FL Studio users |
+| AU format output | HIGH | HIGH | P1 | Logic Pro users — primary macOS DAW |
+| Multi-waveform LFO | HIGH | MEDIUM | P1 | Tremolo, phaser, chorus |
+| Envelope follower | HIGH | MEDIUM | P1 | Compressor, gate |
+| Allpass filter | HIGH | LOW | P1 | Phaser, reverb building block |
+| Waveshaper | HIGH | MEDIUM | P1 | Distortion, saturation |
+| Noise generator | MEDIUM | LOW | P1 | Drum synthesis, texture |
+| raw_dsp {} escape hatch | HIGH | MEDIUM | P1 | Advanced DSP, architecture promise |
+| RT-safety enforcement (RTSan) | HIGH | MEDIUM | P1 | Developer confidence |
+| Latency declaration | MEDIUM | LOW | P2 | Lookahead effects |
+| LFO tempo sync | HIGH | MEDIUM | P2 | Musical LFO rates |
+| Auto DC-blocker insertion | MEDIUM | LOW | P2 | Quality of life |
+| Control signal type system | MEDIUM | HIGH | P2 | Prevents LFO routing errors |
+
+**Priority key:**
+- P1: Must have for v1.1 launch
+- P2: Should have, add when possible
+- P3: Nice to have, future consideration
 
 ---
 
 ## Competitor Feature Analysis
 
-| Feature | Faust | Cmajor | nih-plug (raw) | Sequins (v1) |
-|---------|-------|--------|----------------|--------------|
-| Signal routing syntax | YES — algebraic composition (`:`/`,`/`~`) — powerful but unfamiliar | YES — C-style with explicit processor types | NO — hand-written process loop | YES — `->` declarative chain |
-| Parameter declaration | YES — UI primitives (`hslider`, `vslider`) inline in signal graph | YES — `input` endpoints with value type | YES — `#[derive(Params)]` struct fields | YES — `param name: type = default [range]` |
-| Built-in DSP stdlib | YES — 400+ functions (extensive but overwhelming) | YES — standard library with oscillators, filters | NO — author writes everything | YES — ~10 curated primitives for v1 |
-| Real-time safety enforcement | PARTIAL — functional style avoids many issues, but no compile-time enforcement | NO — C-family, author's responsibility | NO — Rust safety but no audio-specific enforcement | YES (v1.x) — Rust type system + custom lint |
-| AI-optimized design | NO — designed for human experts, multiple ways to express concepts | NO — C-family flexibility creates choice | NO — raw Rust boilerplate | YES — one canonical form, self-documenting syntax |
-| Escape hatch to lower level | NO — Faust is closed (can interop via C FFI but not in-language) | PARTIAL — can call C from Cmajor | N/A — it's already the lowest level | YES — `raw_dsp {}` block drops to Rust |
-| Test/simulation mode | YES — Web IDE with audio output, no DAW needed | YES — `cmaj` command line runner | NO — must load in DAW | YES — `sequins test` renders to signal/file |
-| Single-command build | YES — `faust2vst` scripts | PARTIAL — cmaj generate JUCE project, then build | NO — manual Cargo + bundler setup | YES — `sequins build` |
-| Plugin output format | VST2/VST3/AU/LADSPA/LV2 via architecture files | VST/AU/AAX via JUCE project export | VST3 + CLAP | VST3 (v1) |
-| Compiler error quality | POOR — functional errors can be cryptic | MEDIUM — C-style errors | POOR — raw Rust compilation | HIGH — errors written for AI comprehension |
-| GUI system | PARTIAL — auto-generated from UI primitives (basic sliders) | NO — delegates to JUCE | YES — egui/iced/VIZIA adapters | NO (v1) — host auto-generated UI |
+| Feature | Faust | Cmajor | SuperCollider | Sequins v1.1 |
+|---------|-------|--------|---------------|--------------|
+| Parallel routing | YES — `,` operator | YES — explicit node graph | YES — UGen graph | YES — `split`/`merge` |
+| Feedback paths | YES — `~` operator with implicit 1-sample delay | YES — explicit delay node required | YES — feedback is natural in SC | YES — `feedback(node, gain)` with enforced delay |
+| LFO primitive | YES — `os.osc`, `os.lf_*` functions | YES — built-in LFOs | YES — LFO UGens | YES — `lfo(waveform, rate, depth)` |
+| Envelope follower | YES — `an.amp_follower` | YES — built-in | YES — Amplitude UGen | YES — `env_follower(attack_ms, release_ms)` |
+| Allpass filter | YES — `fi.allpass_*` | YES | YES — AllpassN/AllpassL UGens | YES — `allpass(coefficient)` |
+| Waveshaper | YES — `ef.wavefolder`, `fi.nlf2` | YES | YES — Shaper UGen | YES — `waveshaper(drive, curve)` |
+| DC blocker | YES — `fi.dcblocker` | YES | YES — LeakDC UGen | YES — `dc_blocker` |
+| Noise generator | YES — `no.noise`, `no.pink_noise` | YES | YES — WhiteNoise, PinkNoise UGens | YES — `noise(type)` |
+| AU format | YES — via architecture files | YES — via JUCE export | YES | YES — via clap-wrapper |
+| CLAP format | YES — via architecture files | NO (JUCE doesn't support CLAP) | NO | YES — via nih-plug native |
+| RT-safety enforcement | NO — author responsibility | NO | NO | YES — RTSan in `sequins test` |
+| Escape hatch | PARTIAL — `ffunction` for FFI | YES — inline C++ | YES — Primitive UGens | YES — `raw_dsp {}` drops to Rust |
+| Feedback delay enforcement | YES — implicit 1-sample in `~` | NO | NO | YES — compiler enforced |
+| AI-optimized syntax | NO | NO | NO | YES — one canonical form |
+
+---
+
+## Expected Behavior: Producer's Perspective
+
+This section documents what a producer (or AI directing a producer) expects when using these features. This is the user-facing contract the implementation must satisfy.
+
+### Parallel Routing
+
+"I have a distortion plugin. When the mix knob is at 0, I hear my original guitar with zero distortion. When it's at 100, I hear only the distorted signal. When it's at 50, I hear a blend. If I turn off the plugin, it bypasses cleanly."
+
+The current v1.0 behavior (0% = silence) is wrong. Split/merge enables the correct behavior.
+
+### Feedback
+
+"I want a delay effect where the echoes gradually fade out, each echo quieter than the last. The 'feedback' knob controls how much the echo repeats — 0 means one echo, 90% means many echoes, 100% means infinite echoes (or I freeze the sound)."
+
+The key constraint: feedback must be stable. The implicit 1-sample delay prevents infinite loops. The gain parameter controls stability — values > 1.0 cause exponential growth (distortion or blowup).
+
+### LFO
+
+"Tremolo means the volume pulses rhythmically. Vibrato means the pitch wobbles. Phaser means the sound sweeps like a jet. All of these use an LFO. I set the rate in Hz (or later, in beats) and the depth controls how strong the effect is."
+
+Producer expectation for waveforms:
+- Sine: smooth, natural-sounding oscillation
+- Triangle: similar to sine but with a slightly sharper character
+- Square: abrupt switching between two states (robot tremolo)
+- Sawtooth: builds up, drops off sharply (produces distinctive ramp character)
+
+### Envelope Follower
+
+"A compressor turns down loud sounds automatically. An auto-wah filter opens when I play loudly. Both respond to how loud my input signal is — that's the envelope follower. Attack sets how fast it responds to a signal getting louder; release sets how fast it recovers."
+
+The control signal output is 0.0–1.0 representing normalized amplitude. It does not produce audio — it drives parameter values.
+
+### AU/CLAP Formats
+
+"I use Logic Pro (AU) and Bitwig (CLAP). When I download a Sequins plugin, I should be able to run `sequins build --au` and get a plugin that Logic recognizes, and `sequins build --clap` for Bitwig. I should not need to know what clap-wrapper or AUv2 means."
+
+The build command abstraction is critical. Producers should not see the clap-wrapper plumbing.
+
+### RT-Safety Enforcement
+
+"I used a Rust Vec inside my raw_dsp block. When I run `sequins test`, it should tell me 'allocation detected in audio path — Vec::push allocates. Use a fixed-size array instead.' with a stack trace."
+
+This is a development-time catch via RTSan, not a production runtime error. The workflow: write code, run `sequins test`, see violations, fix before shipping.
+
+### raw_dsp Escape Hatch
+
+"I need a convolution reverb that loads an impulse response file. That's not in the Sequins standard library. I can write the FFT + convolution in `raw_dsp {}` in Rust and connect it into my signal graph like any other node."
+
+The escape hatch is for DSP algorithms that don't fit the declarative model — not for circumventing the language. The boundary is explicit and compiler-visible.
 
 ---
 
 ## Sources
 
-**HIGH confidence (official docs / primary sources):**
-- VST3 Developer Portal: https://steinbergmedia.github.io/vst3_dev_portal/ — VST3 protocol requirements
-- nih-plug documentation: https://nih-plug.robbertvanderhelm.nl/ — parameter types, plugin trait
-- Faust Documentation: https://faustdoc.grame.fr/manual/syntax/ — language syntax and primitives
-- nih-plug GitHub: https://github.com/robbert-vdh/nih-plug — current feature set
+**HIGH confidence (official documentation, primary sources):**
+- Faust syntax documentation (composition operators, parallel, recursive): https://faustdoc.grame.fr/manual/syntax/
+- nih-plug Plugin trait documentation: https://nih-plug.robbertvanderhelm.nl/nih_plug/plugin/trait.Plugin.html
+- nih-plug GitHub — CLAP native support confirmed: https://github.com/robbert-vdh/nih-plug
+- clap-wrapper for AU output: https://github.com/free-audio/clap-wrapper
+- RTSan for Rust (`rtsan-standalone-rs`): https://github.com/realtime-sanitizer/rtsan-standalone-rs
+- RTSan in Rust blog post: https://steck.tech/posts/rtsan-in-rust/
+- CCRMA — Schroeder allpass sections: https://ccrma.stanford.edu/~jos/pasp/Schroeder_Allpass_Sections.html
+- CCRMA — DC blocker: https://www.dsprelated.com/freebooks/filters/DC_Blocker.html
+- CLAP official site: https://cleveraudio.org/
+- CLAP GitHub: https://github.com/free-audio/clap
+- Faust FFI (foreign function interface): https://faustdoc.grame.fr/manual/syntax/#foreign-function-interface
 
 **MEDIUM confidence (multiple sources agree):**
-- Cmajor website: https://cmajor.dev/ — language features and output targets
-- Faust ecosystem overview: https://faust.grame.fr/ — 2024-2025 developments
-- KVR Audio developer forums — real-world pain points in plugin development
-- Audio File article on Cmajor (Nov 2024): https://audio-file.org/2024/11/06/cmajor-audio-programming-language/
+- CLAP DAW adoption (Bitwig, Reaper, FL Studio — confirmed; Logic Pro does not support CLAP): https://librearts.org/2024/11/clap-api-two-years-later/
+- Logic Pro AU-only, no CLAP support confirmed by community: https://www.logicprohelp.com/forums/topic/142690-clap-new-open-source-plug-in-standard/
+- Envelope follower = compressor building block: KVR Audio developer forums, Noise Engineering blog
+- LFO waveform producer expectations: https://audioservices.studio/sound-design/lfo-shapes-a-guide-to-modulating-sound-with-different-waveforms
+- Waveshaper tanh as standard soft clip curve: https://www.elementary.audio/docs/tutorials/distortion-saturation-wave-shaping
+- Parallel dry/wet expected behavior: https://babyaud.io/blog/parallel-processing
 
-**LOW confidence (single source or analysis-based):**
-- Feature comparisons between languages based on synthesis of above sources — primary analysis by researcher
+**LOW confidence (single source, analysis-based):**
+- AU output path via clap-wrapper complexity estimate — based on reading clap-wrapper README, not hands-on testing. Actual build infrastructure work may be higher than estimated.
+- RTSan-in-test as v1.1 implementation vs. compile-time enforcement as v2 — this is an architectural recommendation based on RTSan being runtime-only. Compile-time enforcement requires Rust RFC #3766 which is not yet stable.
 
 ---
-*Feature research for: Sequins — AI-native audio programming language + VST3 compiler*
+
+*Feature research for: Sequins v1.1 Ship-Ready Language milestone*
 *Researched: 2026-02-17*

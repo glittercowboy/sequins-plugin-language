@@ -1,125 +1,289 @@
 # Stack Research
 
-**Domain:** Programming language compiler targeting audio plugins (VST3/macOS)
-**Researched:** 2026-02-17
-**Confidence:** HIGH (core stack verified via official docs/releases), MEDIUM (version-specific compatibility)
+**Domain:** Programming language compiler targeting audio plugins (VST3/AU/CLAP/macOS)
+**Researched:** 2026-02-17 (v1.0) | Updated: 2026-02-17 (v1.1 additions)
+**Confidence:** HIGH (core stack verified via official docs), MEDIUM (clap-wrapper-rs AUv2 integration path)
 
 ---
 
-## Recommended Stack
+## Existing Stack (v1.0 — DO NOT RE-RESEARCH)
 
-### Core Technologies
+These are validated and in production. Document here for completeness; no changes needed.
 
-| Technology | Version | Purpose | Why Recommended |
-|------------|---------|---------|-----------------|
-| Rust | 1.82+ (stable) | Implementation language | Required for nih-plug, async tooling, and proc-macro ecosystem. No other language gives you real-time safety + zero-cost abstractions in the same package. |
-| logos | 0.16.1 | Lexer / tokenizer | Attribute-macro approach defines your token grammar as an enum. Generates an NFA at compile time. Best DX in the Rust ecosystem for hand-authored lexers. Current as of 2026-01-30. |
-| chumsky | 1.0.0-alpha.8 | Parser combinator | From-scratch rewrite (alpha but production-quality). Zero-copy, error recovery built in, Pratt expression parsing, context-sensitive grammars. Sister project of ariadne (same author). The 0.10/0.11 stable track exists but the 1.0 alpha is what the community has moved to for new language projects. |
-| ariadne | 0.6.0 | Compiler error reporting | Same author as chumsky. Produces rustc-style multi-span error messages with color, labels, and notes. Non-negotiable for "rich compiler errors" requirement. Chumsky and ariadne are designed to compose directly. |
-| quote + syn | quote 1.0 / syn 2.0 | Rust code generation (code emitter) | The correct approach for a "transpile to Rust" compiler: parse Sequins → build a syn AST → emit via quote! → write `.rs` → hand to rustc. Avoids building a full codegen backend. prettyplease makes the emitted code human-readable for debugging. |
-| prettyplease | 0.2 | Format generated Rust source | Formats the quote! token stream through syn into clean, readable Rust source. Critical for debuggability when compilation fails in generated code. |
-| nih-plug | git (main) | VST3 plugin framework | The dominant Rust VST3/CLAP framework. ISC licensed for the framework itself. **VST3 bindings were previously GPLv3, but VST3 SDK was relicensed to MIT in October 2025 (version 3.8.0) — this changes the licensing picture significantly.** Actively maintained (~2,249 commits). |
-
-### Supporting Libraries
-
-| Library | Version | Purpose | When to Use |
-|---------|---------|---------|-------------|
-| assert_no_alloc | 1.1.0 | Runtime real-time safety enforcement | Wrap the generated plugin's audio callback. Aborts (debug) or warns (release) if allocation occurs in real-time context. This is your primary tool for the "real-time safety by design" requirement. |
-| fundsp | 0.23.0 | DSP graph evaluation engine | Use as the DSP simulation backend for the test mode (no DAW required). FunDSP's AudioNode/AudioUnit system is a proven Rust audio graph. Sequins can compile to FunDSP nodes for simulation, to nih-plug for VST3. Same signal model — different output target. |
-| insta | 1.x | Snapshot testing for compiler output | Snapshot testing is the standard approach for lexer/parser/codegen tests. Parse input → assert the AST or emitted Rust matches a snapshot. Catches regressions without writing manual assertions for every node. |
-| logos-chumsky bridge (logosky) | 0.x | Adapter between logos and chumsky | Zero-copy adapter that converts a Logos token stream to chumsky's Input trait. Eliminates boilerplate. Use if you want logos as the lexer and chumsky as the parser (recommended pairing). |
-| dasp | 0.11 | Sample type primitives | Provides Sample, Frame, Signal traits used across the Rust audio ecosystem. Use for type-safe sample format handling in the generated plugin's DSP code. |
-| serde | 1.0 | Preset/state serialization | nih-plug uses serde for plugin state persistence. Your parameter system needs this for save/load. |
-
-### Development Tools
-
-| Tool | Purpose | Notes |
-|------|---------|-------|
-| cargo (stable) | Build system | Standard. No alternatives needed. |
-| cargo-xtask | Cross-platform build tasks | Standard pattern for nih-plug projects. Handles bundling, signing, and plugin installation. nih-plug's own template uses this. |
-| rustfmt | Format generated code | Run on emitted `.rs` files before compilation. Alternative to prettyplease for file-level formatting. |
-| cargo-insta | Snapshot test review CLI | Interactive review of snapshot diffs: `cargo insta review`. Required companion to the insta crate. |
-| Pluginval (Tracktion) | Headless VST3 validation | CLI tool that validates VST3 plugins against the spec. Run in CI to catch plugin format errors before user testing. |
+| Technology | Version | Crate | Status |
+|------------|---------|-------|--------|
+| logos | 0.16 | sequins-lexer | Locked — no change |
+| chumsky | 0.12 | sequins-parser | Locked — no change |
+| ariadne | 0.6 | sequins-diagnostics | Locked — no change |
+| serde + serde_json | 1.0 | sequins-ir, sequins-sim | Locked — no change |
+| petgraph | 0.8 | sequins-ir | Needs extension (see below) |
+| indoc | 2 | sequins-codegen | Locked — no change |
+| fundsp | 0.23 | sequins-sim | Needs extension (see below) |
+| clap (CLI) | 4.5 | sequins-cli | Locked — no change |
+| insta | 1 | dev deps | Locked — no change |
+| fnv | 1.0 | sequins-ir, sequins-codegen | Locked — no change |
+| dirs | 5 | sequins-cli | Locked — no change |
 
 ---
 
-## Installation
+## v1.1 Stack Additions
 
-```bash
-# Core (Cargo.toml for the compiler binary)
-cargo add logos@0.16
-cargo add chumsky@"1.0.0-alpha.8"
-cargo add ariadne@0.6
-cargo add quote@1
-cargo add syn@2 --features full
-cargo add prettyplease@0.2
+### 1. Multi-Format Output: CLAP + AU via clap-wrapper-rs
 
-# Audio plugin runtime (Cargo.toml for generated plugin template)
-# nih-plug is git-only (no crates.io release)
-# Add to Cargo.toml:
-# [dependencies]
-# nih-plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
-# fundsp = "0.23"
-# dasp = "0.11"
-# assert_no_alloc = "1.1"
+**Problem:** v1.0 generates only VST3. v1.1 needs CLAP and AU (AUv2) formats.
 
-# Testing (dev-dependencies)
-cargo add --dev insta@1
-cargo install cargo-insta
+**Finding:** nih-plug natively supports CLAP via `nih_export_clap!()` — CLAP export is free. AU (Audio Unit) is NOT natively supported by nih-plug. There is no plans for native AU support. Instead, CLAP is used as the base format and AUv2 is layered on top via clap-wrapper-rs.
+
+**Recommended approach — CLAP-first, not VST3-first:**
+
+The strategy is: generate CLAP as the primary format, then use `clap-wrapper-rs` to also export AUv2. This gives three formats from one generated Rust binary.
+
+**New dependency in the generated plugin template (sequins-codegen/src/template.rs):**
+
+```toml
+[dependencies]
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }
+clap-wrapper = { version = "0.2", features = ["vst3", "auv2", "parallel"] }
 ```
 
+**Generated lib.rs additions:**
+```rust
+nih_export_vst3!(MyPlugin);   // existing
+nih_export_clap!(MyPlugin);   // NEW — required for clap-wrapper-rs to work
+clap_wrapper::export_auv2!(); // NEW — wraps the CLAP entry as AUv2
+```
+
+**What clap-wrapper-rs does:** Embeds the VST3 SDK and Audio Unit SDK directly in the crate (no separate SDK downloads, no CMake). Uses the `cc` crate to compile wrapper code. Reads the `clap_entry` symbol exported by `nih_export_clap!()`.
+
+**AUv2 macOS requirements:**
+- An `Info.plist` file must be added to the bundle manually (not auto-generated by nih-plug's xtask)
+- The bundler.toml used by `cargo xtask bundle` handles VST3/CLAP bundling but NOT AUv2 bundling
+- AUv2 bundling requires a separate `Components/` directory structure under `/Library/Audio/Plug-Ins/Components/`
+- The sequins-cli `sequins build` command will need a new AUv2 bundling step
+
+**Confidence:** MEDIUM — clap-wrapper-rs 0.2.1 is current, actively maintained, and documented. The nih-plug + clap-wrapper-rs integration is the standard pattern in the Rust audio community for multi-format output. The macOS AUv2 bundling step (Info.plist) needs validation in practice.
+
+| Technology | Version | Purpose | Integration Point |
+|------------|---------|---------|-------------------|
+| clap-wrapper | 0.2.1 | AUv2 wrapper over CLAP entrypoint | Generated plugin Cargo.toml |
+| nih_export_clap! | (part of nih-plug) | CLAP format export | Generated lib.rs, alongside nih_export_vst3! |
+
+**What NOT to add:** Do not use the separate `free-audio/clap-wrapper` C++ CMake project — clap-wrapper-rs wraps it in a Rust-native build and is the correct Rust-ecosystem approach.
+
 ---
 
-## Alternatives Considered
+### 2. RT-Safety Enforcement: nih-plug `assert_process_allocs` Feature
 
-| Recommended | Alternative | When to Use Alternative |
-|-------------|-------------|-------------------------|
-| chumsky 1.0-alpha | LALRPOP | If the language grammar is LR-definable and you want guaranteed parser correctness proofs. LALRPOP generates faster parsers for large grammars but has far worse error recovery. For a language where "rich errors" is a first-class requirement, chumsky wins. |
-| chumsky 1.0-alpha | pest | If you want a clean PEG grammar file separate from Rust code. Pest is simpler but error recovery is minimal and it's slower to iterate. |
-| chumsky 1.0-alpha | nom | If you're parsing binary formats or protocols. nom is byte-oriented and not ergonomic for programming languages with meaningful error messages. |
-| quote + syn (transpile to Rust) | Cranelift codegen | If you need to emit native machine code directly (e.g., avoid rustc compile step). Cranelift is ~20% faster than LLVM for codegen but requires implementing your own lowering passes. For "near-instant compilation," transpiling to Rust + invoking rustc in incremental mode is faster to build and easier to maintain. |
-| quote + syn (transpile to Rust) | LLVM via llvm-sys | LLVM gives you the best optimization but adds enormous complexity and slow compile times to the compiler itself. Only if Sequins needs AOT optimization of the DSP code that rustc can't handle. |
-| nih-plug | coupler / clack | coupler supports VST3+CLAP but has a much smaller community. clack is CLAP-only. Use if nih-plug's opinionated parameter system conflicts with Sequins's declarative parameter model. |
-| fundsp (simulation) | portaudio / cpal | cpal is better for live audio I/O (standalone apps). For headless DSP simulation (testing without a DAW), fundsp's graph evaluation is more direct. Use cpal if you add a live preview feature later. |
-| ariadne | miette | miette is more widely used in the Rust ecosystem (for crates that report to end users). ariadne has better multi-span rendering and is designed to pair with chumsky. Since Sequins uses chumsky, ariadne is the right choice. |
+**Problem:** v1.0 has RT-safety reserved in the AST but not enforced. v1.1 adds enforcement so allocation in the audio path is a compile/runtime error.
+
+**Finding:** nih-plug has a built-in feature flag `assert_process_allocs` that wraps `process()` with `assert_no_alloc`. It aborts in debug builds when any allocation occurs during audio processing. This is the correct mechanism — no new crate needed.
+
+**How to activate:** In the generated plugin's Cargo.toml, add a `[features]` section:
+
+```toml
+[features]
+# Enable in debug builds to catch RT-safety violations
+assert_process_allocs = ["nih_plug/assert_process_allocs"]
+```
+
+Or always-on in debug via a workspace feature. The generated plugin can unconditionally enable this feature since Sequins's generated DSP code should be allocation-free by design.
+
+**RT-safety enforcement in sequins-codegen:** The raw_dsp escape hatch (see below) is where users can introduce allocations. The compiler must:
+1. Generate plugins with `assert_process_allocs` enabled in debug builds
+2. Statically analyze `raw_dsp {}` blocks for obvious allocation patterns (Vec::new, Box::new, etc.) and emit E0600-series compile errors
+3. The runtime check (nih-plug) catches anything the static analysis misses
+
+**What NOT to add:** Do not add `assert_no_alloc` as a direct workspace dependency. It is already a transitive dependency of nih-plug when `assert_process_allocs` is enabled. Adding it separately risks version conflicts.
+
+**Confidence:** HIGH — verified via nih-plug Cargo.toml and GitHub issues discussion.
 
 ---
 
-## What NOT to Use
+### 3. Parallel Routing + Feedback: petgraph IR extensions (no new crates)
+
+**Problem:** v1.0 uses a strict DAG (cycles = compile error). v1.1 needs parallel signal paths (split/merge) and controlled feedback (one-sample delayed cycles for reverb, chorus).
+
+**Finding:** No new crates needed. This is a structural change to the IR and codegen.
+
+**Parallel routing (split/merge):**
+- The existing `petgraph::stable_graph::StableDiGraph<SfgNode, ()>` can model parallel paths natively: one node with two outgoing edges is a split; two nodes merging into one is a mix
+- The SFG IR needs a new `SfgNode::Mix` variant (sum two inputs) and an `SfgNode::Split` (fork one signal to multiple paths)
+- The topological schedule already handles this correctly — parallel nodes at the same depth get scheduled in arbitrary order (fine for sample-by-sample processing)
+- The codegen must track multiple named signal variables instead of the single `signal_l`/`signal_r` pattern
+
+**Feedback (controlled cycles):**
+- True graph cycles remain invalid (E0500) — infinite feedback is still rejected
+- Controlled feedback is implemented as a special `SfgNode::Feedback { delay_samples: 1 }` node that reads from a one-sample-delayed buffer rather than the current frame
+- This is the standard audio DSP pattern: feedback is always delayed by at least one sample to break causality
+- The IR validator gets a new rule: cycles are allowed IFF they pass through exactly one `Feedback` node (which provides the one-sample break)
+- Implementation: the `Feedback` node stores last-frame's output in plugin struct state, reads it at the top of each sample loop, writes current output at the bottom
+
+**What this means for sequins-codegen:** The code generator needs to handle:
+1. Multiple simultaneous signal variables (parallel paths)
+2. The Feedback node's state field generation (similar to how Delay generates `delay_buf_l`)
+3. Mix nodes that sum multiple input signals
+
+**No new crates.** All of this is IR + codegen work against the existing petgraph + indoc stack.
+
+**Confidence:** HIGH for the IR model. MEDIUM for the one-sample feedback break as sufficient for the use cases (reverb, chorus, flanger) — this is the standard approach in all audio DSP frameworks.
+
+---
+
+### 4. fundsp Extensions: New DSP Primitives (no version bump needed)
+
+**Problem:** v1.1 adds six new DSP primitives. All must be backed in the simulation layer (sequins-sim/fundsp) AND in codegen (hand-written Rust DSP in the generated plugin).
+
+**Finding:** fundsp 0.23 (current locked version) already has native implementations for ALL six new primitives. No version change needed.
+
+| New Primitive | fundsp function | Confidence |
+|---------------|----------------|------------|
+| LFO (multi-waveform) | `lfo(f)` / `sine_hz()` / `saw_hz()` / `square_hz()` / `triangle_hz()` | HIGH — already used for Oscillator in v1.0 |
+| Envelope follower | `afollow(attack_s, release_s)` — asymmetric smoothing, 1 input → 1 output | HIGH — verified in fundsp docs |
+| Allpass filter | `allpass_hz(freq, q)` — 2nd order allpass, 1 input → 1 output | HIGH — verified in fundsp docs |
+| Waveshaper | `shape(mode)` — supports Tanh, Clip, Softsign, Atan, Adaptive | HIGH — verified in fundsp docs |
+| DC blocker | `dcblock()` — 10 Hz cutoff, or `dcblock_hz(f)` for custom cutoff | HIGH — verified in fundsp docs |
+| Noise generator | `white()` / `pink()` — 0 inputs → 1 output | HIGH — verified in fundsp docs |
+
+**LFO distinction from Oscillator:** The existing `SfgNode::Oscillator` produces audio-rate output as a signal source (replaces input). The LFO is a modulation source at control rate — output multiplied against another signal (e.g., tremolo = audio * lfo). The IR needs a new `SfgNode::Lfo { waveform, rate_param }` distinct from Oscillator.
+
+**Simulation layer (sequins-sim):** Each new primitive maps directly to a fundsp function, same pattern as existing Filter/Delay/Oscillator/Envelope nodes. The `SfgInterpreter::process_node()` match arm grows with six new variants.
+
+**Codegen layer (sequins-codegen):** The generated Rust plugin cannot use fundsp — it uses nih-plug directly. Each new primitive needs hand-written RT-safe Rust DSP in `emit.rs`:
+
+| Primitive | Generated DSP approach |
+|-----------|----------------------|
+| LFO | Phase accumulator (same as Oscillator) but output is control-rate, multiplied not assigned |
+| Envelope follower | One-pole lowpass with asymmetric attack/release: `y = y + coeff * (x - y)` |
+| Allpass filter | Two-multiplier allpass: `y = -g*x + x1 + g*y1` (standard Schroeder allpass) |
+| Waveshaper | `tanh(gain * x) / tanh(gain)` for soft clip; clip for hard clip |
+| DC blocker | Single-pole highpass: `y = x - x1 + R*y1`, R ≈ 0.995 |
+| Noise generator | `rand::rngs::SmallRng::from_entropy()` — BUT this requires `rand` in generated plugin |
+
+**Noise generator requires `rand` in the generated plugin template.** This is the only new dependency for the generated plugin beyond nih-plug + clap-wrapper.
+
+**Confidence:** HIGH for all fundsp bindings. MEDIUM for the noise generator approach — need to verify `rand` is RT-safe (SmallRng is stack-allocated, no heap allocation after init, so it should be fine).
+
+---
+
+### 5. Noise Generator: `rand` in Generated Plugin
+
+**Problem:** White/pink noise generation requires a PRNG. The generated plugin (not the compiler) needs this.
+
+**Finding:** `rand` with `SmallRng` is RT-safe — it's stack-allocated after `from_entropy()` at initialization time, and `next_u32()` calls in the audio callback make no allocations.
+
+**New dependency in the generated plugin template:**
+
+```toml
+[dependencies]
+nih_plug = { git = "...", rev = "..." }
+clap-wrapper = { version = "0.2", features = ["vst3", "auv2", "parallel"] }
+rand = { version = "0.9", features = ["small_rng"] }
+```
+
+**Generated struct field:** `noise_rng: SmallRng` (initialized in `Default::default()` via `SmallRng::from_entropy()`).
+
+**Pink noise approach:** Pink noise from white noise requires a filter. Use the Paul Kellett 3-band approximation (7 multiplications, 3 history variables, no allocation) or a simple one-pole filter. Do not use fundsp's `pink()` in the generated plugin — it uses internal allocation on init. The Kellett approximation is standard and trivially implementable.
+
+**Confidence:** MEDIUM — `rand 0.9` is the current stable series (0.8 → 0.9 migration happened in 2024/2025). Verify SmallRng is still stack-allocated in 0.9 before committing.
+
+---
+
+### 6. raw_dsp Escape Hatch: No New Crates
+
+**Problem:** v1.0 has `raw_dsp {}` reserved in the AST but unimplemented. v1.1 implements it.
+
+**Finding:** The `raw_dsp {}` block compiles verbatim user-supplied Rust code into the generated plugin's `process()` function. This requires:
+
+1. **Parser:** Parse `raw_dsp { ... }` as a string literal (not typed Sequins AST) — the content is opaque Rust code
+2. **IR:** New `SfgNode::RawDsp { code: String }` — carried verbatim through IR
+3. **Codegen:** Emit the code string directly into the process body, wrapped with a comment indicating it's user code
+4. **RT-safety check:** Static scan the `raw_dsp` string for obvious violations (regex/string search for `Vec::new`, `Box::new`, `String::new`, `.to_vec()`, `.clone()` on heap types, `std::thread`) and emit E0600-series warnings/errors
+5. **Simulation bypass:** The `SfgInterpreter` cannot simulate raw_dsp blocks — emit a warning and pass signal through unchanged
+
+No new crates needed. The static RT-safety check is a simple string scan in sequins-codegen. The verbatim code emission is already the pattern used everywhere else in the codegen.
+
+**Confidence:** HIGH — this is a minimal, pragmatic implementation. The escape hatch doesn't need to be smart, just functional.
+
+---
+
+### 7. Latency Declaration: nih-plug `InitContext::set_latency_samples()`
+
+**Problem:** v1.1 adds `latency: N samples` declaration for lookahead effects. This must propagate to the DAW's latency compensation.
+
+**Finding:** nih-plug's `InitContext` trait provides `set_latency_samples(u32)` — this is the correct mechanism. No new crates needed.
+
+**Implementation:**
+1. **Parser:** Parse `latency: N samples` (or `latency: {param}` for param-driven latency) in the plugin declaration block
+2. **IR:** New `SfgGraph::latency_samples: Option<u32>` field
+3. **Codegen:** When `latency_samples` is set, generate an `initialize()` override that calls `context.set_latency_samples(N)` in addition to capturing sample rate
+
+**Generated code pattern:**
+```rust
+fn initialize(&mut self, _layout: &AudioIOLayout, config: &BufferConfig, context: &mut impl InitContext<Self>) -> bool {
+    self.sample_rate = config.sample_rate;
+    context.set_latency_samples(256); // GENERATED: from `latency: 256 samples`
+    true
+}
+```
+
+**Note:** nih-plug docs warn that dynamically changing latency mid-playback can cause instability (there is a known crash in the CLAP wrapper when latency changes at runtime). For v1.1, latency declaration should be static (a compile-time constant, not a parameter). Dynamic latency can be v1.2.
+
+**Confidence:** HIGH for static latency declaration via `set_latency_samples` in `initialize()`.
+
+---
+
+## Summary of Changes by Crate
+
+| Crate | Change Type | What Changes |
+|-------|-------------|--------------|
+| sequins-parser | Extend | Parse parallel syntax (`|` operator?), `feedback {}` block, `raw_dsp {}` block, `latency: N` |
+| sequins-types | Extend | Type rules for parallel paths, feedback nodes, raw_dsp, latency |
+| sequins-ir | Extend | New SfgNode variants: Mix, Split, Lfo, EnvFollower, Allpass, Waveshaper, DcBlocker, Noise, Feedback, RawDsp; `latency_samples: Option<u32>` on SfgGraph; feedback cycle rule in validator |
+| sequins-codegen | Extend | template.rs: add clap-wrapper + rand to generated Cargo.toml; add `nih_export_clap!` + `export_auv2!`; emit.rs: add all new node types; add Info.plist generation for AUv2; add latency codegen |
+| sequins-sim | Extend | interpreter.rs: add all new SfgNode variants; RawDsp = pass-through with warning |
+| sequins-cli | Extend | Build step: AUv2 bundle output (Components/ directory structure) |
+| Generated plugin | New deps | Add `clap-wrapper = "0.2"` and `rand = "0.9"` to template Cargo.toml |
+
+---
+
+## What NOT to Add
 
 | Avoid | Why | Use Instead |
 |-------|-----|-------------|
-| vst-rs (RustAudio/vst-rs) | VST2 only. VST2 is a dead format — Steinberg deprecated it and major DAWs are dropping support. | nih-plug (VST3 + CLAP) |
-| baseplug | Unmaintained. Last meaningful commit was 2021. | nih-plug |
-| nom for language parsing | Byte-oriented combinator. Terrible error messages by default. Requires significant work to produce developer-friendly diagnostics. | chumsky + ariadne |
-| LLVM (llvm-sys) for v1 | Adds 30+ minutes to CI compile times and 100MB+ to the build toolchain. Overkill for a transpiler that targets rustc. | quote + syn |
-| Pest for Sequins | Grammar files are separate from code (good for simple grammars, bad for complex type system integration). Error recovery is minimal — unacceptable for "rich compiler errors." | chumsky |
-| chumsky 0.9 | Pre-rewrite version. The 0.10/1.0-alpha API is a clean break. Starting on 0.9 means a migration you'll regret. | chumsky 1.0.0-alpha.8 |
-| proc-macros as the compiler mechanism | Proc macros run inside rustc, which means your language IS Rust macros, not a standalone compiler. You lose standalone tooling, LSP potential, and REPL/simulation mode. | Standalone compiler binary that emits Rust source |
+| free-audio/clap-wrapper (C++ CMake) | Requires CMake, separate SDK management, complex build | clap-wrapper-rs 0.2.1 (wraps it transparently) |
+| assert_no_alloc as direct dep | Already a transitive dep of nih-plug when assert_process_allocs is enabled | Enable via nih-plug feature flag |
+| fundsp version bump to 0.24 | 0.24 is "next version" (unreleased). All needed functions exist in 0.23 | Stay on 0.23, which is locked and validated |
+| dasp_graph | Would require restructuring the petgraph-based IR. All new graph features extend cleanly from existing petgraph code | Extend existing petgraph StableDiGraph |
+| syn/quote for codegen | The existing indoc formatdoc! approach works and preserves GENERATED comments | Stay with formatdoc! string templates |
+| Dynamic latency (param-driven) | nih-plug CLAP wrapper has a known crash when latency changes at runtime | Static latency declaration only for v1.1 |
 
 ---
 
-## Stack Patterns by Variant
+## Updated Generated Plugin Template
 
-**If the grammar needs left-recursive expressions (e.g., `a + b + c` without right-recursion tricks):**
-- Use chumsky's built-in `pratt()` combinator
-- It handles operator precedence without grammar refactoring
-- Do NOT use LALRPOP for this — the grammar encoding is painful
+The generated Cargo.toml (in sequins-codegen/src/template.rs) changes from:
 
-**If simulation mode needs live audio output (not just offline testing):**
-- Add `cpal` for cross-platform audio I/O
-- Keep fundsp as the graph evaluation engine
-- cpal + fundsp is the standard pairing in the Rust audio community
+```toml
+[dependencies]
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }
+```
 
-**If you want LSP support later (language server):**
-- chumsky's error recovery produces partial ASTs, which is what language servers need
-- The compiler pipeline (lex → parse → type check → codegen) maps directly to what an LSP needs
-- Plan for a `sequins-server` binary from the start; don't tangle it with the VST3 output path
+To:
 
-**If commercial distribution of generated plugins is needed:**
-- VST3 SDK is MIT since October 2025 — no licensing issue
-- nih-plug framework itself is ISC — no issue
-- The generated plugin code is yours — no viral licenses
+```toml
+[dependencies]
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }
+clap-wrapper = { version = "0.2", features = ["vst3", "auv2", "parallel"] }
+rand = { version = "0.9", features = ["small_rng"] }
+```
+
+And the generated lib.rs gains two new export macros after the existing `nih_export_vst3!`:
+
+```rust
+nih_export_vst3!(MyPlugin);   // v1.0
+nih_export_clap!(MyPlugin);   // v1.1 — enables CLAP format
+clap_wrapper::export_auv2!(); // v1.1 — enables AUv2 via CLAP wrapper
+```
 
 ---
 
@@ -127,65 +291,26 @@ cargo install cargo-insta
 
 | Package | Compatible With | Notes |
 |---------|-----------------|-------|
-| chumsky 1.0.0-alpha.8 | logos 0.16.1 via logosky | Use the logosky crate as the bridge adapter |
-| chumsky 1.0.0-alpha.8 | ariadne 0.6.0 | Same author; designed to compose. Span types are compatible. |
-| syn 2.0 | quote 1.0 | Standard pairing. proc-macro2 1.0.103 is the shared token type. |
-| nih-plug (git) | Rust stable 1.82+ | nih-plug tracks stable Rust. Check its MSRV before locking toolchain. |
-| fundsp 0.23 | nih-plug (git) | No direct dependency; you wire them together in the generated plugin template. |
-| assert_no_alloc 1.1 | nih-plug audio thread | Wrap `process()` calls. Works with any allocator — no special setup. |
-
----
-
-## Architecture Implication: Transpile-to-Rust vs. Native Codegen
-
-This is the most important stack decision. Sequins should **emit Rust source code** and invoke `rustc` (via `cargo`), not compile to machine code directly.
-
-**Why:**
-1. You get Rust's entire type system, borrow checker, and optimizer for free
-2. Real-time safety = Rust's ownership model enforced at the Rust level
-3. "Near-instant compilation" = leverage cargo's incremental compilation
-4. The generated plugin's audio callback gets full LLVM optimization via rustc
-5. Building a native codegen backend (Cranelift/LLVM) adds 6-12 months of work
-
-**The pipeline:**
-```
-Sequins source (.seq)
-  → logos tokenizer
-  → chumsky parser
-  → Sequins AST + type checker
-  → quote! emitter → prettyplease formatter
-  → generated Rust source (.rs)
-  → cargo build (rustc + nih-plug)
-  → VST3 binary (.vst3)
-```
-
-The "DSP simulation mode" is a separate output target:
-```
-Sequins AST
-  → fundsp graph nodes (Rust)
-  → offline evaluation (no cargo build needed)
-  → test output (samples, frequency response)
-```
+| clap-wrapper 0.2.1 | nih-plug (git) | Reads `clap_entry` symbol from `nih_export_clap!` — designed for this pairing |
+| clap-wrapper 0.2.1 | macOS 10.12+ | AUv2 support is macOS-only — matches Sequins's macOS-first constraint |
+| rand 0.9 | Rust stable | SmallRng is stack-allocated after init; no RT-safety issues |
+| fundsp 0.23 | sequins-sim (no change) | All 6 new primitives confirmed present in 0.23 |
+| nih-plug assert_process_allocs | Rust stable | Feature flag, not a separate crate — no compatibility risk |
 
 ---
 
 ## Sources
 
-- [chumsky releases — GitHub](https://github.com/zesterer/chumsky/releases) — version 1.0.0-alpha.8 confirmed
-- [docs.rs/crate/logos/latest](https://docs.rs/crate/logos/latest) — version 0.16.1, released 2026-01-30
-- [ariadne — crates.io](https://crates.io/crates/ariadne) — version 0.6.0 confirmed
-- [nih-plug — GitHub](https://github.com/robbert-vdh/nih-plug) — ISC license, actively maintained
-- [Steinberg VST3 MIT announcement](https://www.steinberg.net/press/2025/vst-3-8/) — VST3 SDK 3.8.0 relicensed MIT, October 2025 (HIGH confidence)
-- [KVR Audio VST3 MIT news](https://www.kvraudio.com/news/steinberg-moves-vst-3-sdk-to-mit-open-source-license-asio-now-gplv3-65179) — corroborates Steinberg announcement
-- [assert_no_alloc — crates.io](https://crates.io/crates/assert_no_alloc/1.1.0) — version 1.1.0
-- [fundsp — docs.rs](https://docs.rs/crate/fundsp/latest) — version 0.23.0
-- [insta — GitHub](https://github.com/mitsuhiko/insta) — snapshot testing, standard Rust practice
-- [Rust for Audio Programming 2025](https://andrewodendaal.com/rust-audio-programming-ecosystem/) — ecosystem overview (MEDIUM confidence, WebSearch)
-- [Basedrop real-time Rust](https://micahrj.github.io/posts/basedrop/) — real-time allocation patterns
-- [prettyplease pattern — Rust forum](https://users.rust-lang.org/t/rust-crate-for-outputting-rust-code/98724) — quote+syn+prettyplease workflow
-- [Faust experience report](https://kdsch.org/post/faust-experience-report/) — prior art lessons for audio DSL design (MEDIUM confidence)
-- [Snapshot testing for compilers — Rust Project Primer](https://rustprojectprimer.com/testing/snapshot.html) — insta recommended for compiler output
+- [nih-plug GitHub](https://github.com/robbert-vdh/nih-plug) — VST3 + CLAP export confirmed; AU not supported natively; `assert_process_allocs` feature verified (HIGH confidence)
+- [nih-plug docs — Plugin trait](https://nih-plug.robbertvanderhelm.nl/nih_plug/plugin/trait.Plugin.html) — Plugin trait API verified (HIGH confidence)
+- [nih-plug docs — InitContext](https://nih-plug.robbertvanderhelm.nl/nih_plug/context/init/trait.InitContext.html) — `set_latency_samples(u32)` confirmed (HIGH confidence)
+- [clap-wrapper-rs GitHub](https://github.com/blepfx/clap-wrapper-rs) — version 0.2.1, `export_auv2!()` / `export_vst3!()` macros confirmed (HIGH confidence)
+- [clap-wrapper docs.rs](https://docs.rs/clap-wrapper/latest/clap_wrapper/) — Cargo features, API surface (HIGH confidence)
+- [fundsp hacker docs](https://docs.rs/fundsp/latest/fundsp/hacker/index.html) — `afollow`, `allpass_hz`, `shape`, `dcblock`, `white`, `pink` all confirmed in 0.23 (HIGH confidence)
+- [fundsp CHANGES.md](https://github.com/SamiPerttu/fundsp/blob/master/CHANGES.md) — 0.23 is current stable release; 0.24 unreleased (HIGH confidence)
+- [nih-plug CLAP latency crash issue #177](https://github.com/robbert-vdh/nih-plug/issues/177) — dynamic latency crash in CLAP wrapper confirmed (HIGH confidence)
+- [WebSearch: clap-wrapper-rs nih-plug integration] — corroborates that `nih_export_clap!` + `clap_wrapper::export_auv2!()` is the documented pattern (MEDIUM confidence)
 
 ---
-*Stack research for: Sequins — AI-native audio programming language (compiler + VST3 target)*
+*Stack research for: Sequins v1.1 — Ship-Ready Language (new format output + DSP primitives)*
 *Researched: 2026-02-17*
