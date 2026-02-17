@@ -599,6 +599,7 @@ dependencies = [
 name = "sequins-codegen"
 version = "0.1.0"
 dependencies = [
+ "fnv",
  "indoc",
  "insta",
  "sequins-ir",

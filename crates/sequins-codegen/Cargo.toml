@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 sequins-ir = { path = "../sequins-ir" }
 indoc = { workspace = true }
+fnv = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }

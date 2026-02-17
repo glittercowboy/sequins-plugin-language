@@ -1,9 +1,0 @@
----
-source: crates/sequins-ir/tests/snapshots.rs
-expression: graph
----
-plugin_name: GainPlugin
-source_file: gain.sqns
-gain_node:
-  param_name: gain
-  source_line: 1

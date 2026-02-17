@@ -1,0 +1,22 @@
+---
+source: crates/sequins-codegen/tests/snapshots.rs
+expression: id1
+---
+[
+    162,
+    112,
+    83,
+    101,
+    135,
+    176,
+    12,
+    224,
+    29,
+    124,
+    7,
+    66,
+    45,
+    190,
+    116,
+    213,
+]

@@ -89,7 +89,14 @@ impl SfgGraph {
     /// schedule() to ensure the graph is a valid DAG. A cycle in a validated graph
     /// is a bug in the lowering step, not a user error.
     pub fn schedule(&self) -> Vec<NodeIndex> {
-        todo!("Task 2: implement schedule() via petgraph::algo::toposort")
+        match petgraph::algo::toposort(&self.dag, None) {
+            Ok(order) => order,
+            Err(cycle) => panic!(
+                "schedule() called on a graph with a cycle at node {:?}. \
+                 Call graph_validate() before schedule() to detect and report cycles.",
+                cycle.node_id()
+            ),
+        }
     }
 }
 

@@ -5,26 +5,28 @@
 // name so that the same plugin always produces the same ID regardless of when
 // it is built or on which machine.
 //
-// Implementation: two std DefaultHasher passes over the name string, filling
-// 8 bytes each. This gives a stable 16-byte value that is effectively unique
-// across different plugin names without external dependencies.
+// Implementation: two FNV-1a (FnvHasher) passes over the name string, filling
+// 8 bytes each. FNV-1a produces the same hash values across all Rust toolchain
+// versions and platforms, unlike std::DefaultHasher which is explicitly NOT
+// guaranteed to be stable (its implementation may change between Rust releases).
 //
-// Note: std::collections::hash_map::DefaultHasher is NOT guaranteed to be stable
-// across Rust versions. For production use (Phase 3+), switch to a stable hash
-// like FNV-1a or SHA-256. For Phase 2, DefaultHasher is sufficient because
-// plugins are always rebuilt from source (Cargo.lock pins the Rust version).
+// Phase 3 upgrade: switched from DefaultHasher to FnvHasher for toolchain stability.
+// The hash values changed from Phase 2 — this is expected and intentional.
+// Any existing deployed plugins will need to update their class IDs once
+// (a one-time breaking change). After this, the IDs are permanently stable.
 
-use std::collections::hash_map::DefaultHasher;
+use fnv::FnvHasher;
 use std::hash::{Hash, Hasher};
 
 /// Generate a deterministic 16-byte VST3 class ID from the plugin name.
 ///
-/// The same name always produces the same ID within a Rust toolchain version.
-/// Different names produce different IDs with negligible collision probability.
+/// The same name always produces the same ID, on any machine, with any Rust
+/// toolchain version. Different names produce different IDs with negligible
+/// collision probability.
 ///
-/// Uses two separate DefaultHasher passes:
-///   - Pass 1: hash(name) → first 8 bytes
-///   - Pass 2: hash("{name}_2") → last 8 bytes
+/// Uses two separate FnvHasher passes:
+///   - Pass 1: fnv_hash(name) → first 8 bytes
+///   - Pass 2: fnv_hash("{name}_2") → last 8 bytes (salt reduces correlation)
 ///
 /// # Example
 /// ```
@@ -35,14 +37,14 @@ use std::hash::{Hash, Hasher};
 /// assert_eq!(id, id2); // deterministic
 /// ```
 pub fn plugin_class_id(name: &str) -> [u8; 16] {
-    // First 8 bytes: hash of the name itself.
-    let mut hasher1 = DefaultHasher::new();
+    // First 8 bytes: FNV-1a hash of the name itself.
+    let mut hasher1 = FnvHasher::default();
     name.hash(&mut hasher1);
     let h1 = hasher1.finish();
 
-    // Last 8 bytes: hash of a salted variant to reduce correlation.
+    // Last 8 bytes: FNV-1a hash of a salted variant to reduce correlation.
     let salted = format!("{}_2", name);
-    let mut hasher2 = DefaultHasher::new();
+    let mut hasher2 = FnvHasher::default();
     salted.hash(&mut hasher2);
     let h2 = hasher2.finish();
 
