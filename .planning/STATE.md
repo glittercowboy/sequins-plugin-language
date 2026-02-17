@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 4 of 4 (DSP Stdlib + Reference Plugin) — IN PROGRESS
-Plan: 2 of 4 in current phase — COMPLETE
-Status: Phase 04 plan 02 complete — type checker updated (E0400-E0405 removed), TypedAst extended, SfgNode has DSP variants, lower() builds process-block DAGs
-Last activity: 2026-02-17 — Plan 04-02 complete (param validation E0310-E0312, IrParamDecl, SfgNode Filter/Delay/Osc/Env, 117 workspace tests pass)
+Plan: 3 of 4 in current phase — COMPLETE
+Status: Phase 04 plan 03 complete — codegen emits FloatParam/DSP process bodies, sim interpreter handles all 5 DSP primitives with 6 reference tests
+Last activity: 2026-02-17 — Plan 04-03 complete (FloatRange per unit, biquad codegen, multi-node sim routing, 6 DSP reference tests, 21 sim tests pass)
 
-Progress: [████████████████] 88%
+Progress: [█████████████████] 94%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 12
-- Average duration: 6.9 min
-- Total execution time: ~1.5 hours
+- Total plans completed: 13
+- Average duration: 7.2 min
+- Total execution time: ~1.75 hours
 
 **By Phase:**
 
@@ -30,10 +30,10 @@ Progress: [████████████████] 88%
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
 | 03-signal-flow-graph-dsp-simulation | 3 of 3 | ~34 min | 11.3 min |
-| 04-dsp-stdlib-reference-plugin | 2 of 4 | ~30 min | 15 min |
+| 04-dsp-stdlib-reference-plugin | 3 of 4 | ~46 min | 15.3 min |
 
 **Recent Trend:**
-- Last 5 plans: 9 min
+- Last 5 plans: 12 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -101,6 +101,11 @@ Recent decisions affecting current work:
 - [04-02]: lower() two-case dispatch: process block present → lower_with_process(); absent → lower_gain_only() (clean separation of backward compat)
 - [04-02]: let bindings in process blocks = HashMap<String, NodeIndex> alias — no new SFG node added; purely a name handle for an existing node index
 - [04-02]: Synthetic placeholder GainNode in process-block graphs satisfies SfgGraph.gain_idx — real codegen extension for process blocks in 04-03
+- [04-03]: schedule_connected_nodes() added to SfgGraph — filters nodes with no edges (synthetic placeholder gain nodes from lower_with_process); prevents spurious code emission in Phase 4 process body
+- [04-03]: emit_params_from_decls() generates both #[derive(Params)] struct AND Default impl — single public function per plan spec; Hz/Ms→Skewed{skew_factor(-2.0)}, Db/Linear→Linear
+- [04-03]: adsr_live gate protocol: gate=0 first sample initializes release_start to time=0; attack triggers when release_start >= 0 && gate > 0. Without initial gate=0, envelope stays silent
+- [04-03]: NodeIndex re-exported from sequins-ir for sequins-sim multi-node routing — avoids direct petgraph dep in sequins-sim
+- [04-03]: Multi-node signal routing uses HashMap<NodeIndex, Vec<f32>>; predecessor signals summed; zero-input nodes (osc, adsr) ignore predecessor signal
 
 ### Pending Todos
 
@@ -115,5 +120,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 04-02-PLAN.md — type checker + IR extension (E0400-E0405 removed, SfgNode DSP variants, lower() process blocks, 117 workspace tests pass)
-Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-03-PLAN.md
+Stopped at: Completed 04-03-PLAN.md — codegen FloatParam/DSP process bodies, sim interpreter all 5 DSP primitives, 6 reference tests, 21 sim tests pass
+Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-04-PLAN.md
