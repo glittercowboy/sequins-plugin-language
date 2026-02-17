@@ -14,8 +14,9 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Compiler Frontend** - Workspace setup, lexer, parser, AST, type checker, and rich error infrastructure
 - [x] **Phase 2: Codegen + Shippable Slice** - Code generation, CLI build command, and a gain plugin that loads in Logic Pro
-- [ ] **Phase 3: Signal Flow Graph + DSP Simulation** - SFG IR, topological scheduler, and `sequins test` CLI command
-- [ ] **Phase 4: DSP Stdlib + Reference Plugin** - All DSP primitives, complete parameter system, signal routing, and one reference plugin
+- [x] **Phase 3: Signal Flow Graph + DSP Simulation** - SFG IR, topological scheduler, and `sequins test` CLI command
+- [x] **Phase 4: DSP Stdlib + Reference Plugin** - All DSP primitives, complete parameter system, signal routing, and one reference plugin
+- [ ] **Phase 5: Verification + Documentation Cleanup** - Retroactive Phase 2 verification, stale doc fixes, release binary rebuild, codegen coverage
 
 ## Phase Details
 
@@ -85,19 +86,36 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
-- [ ] 04-01-PLAN.md — Lexer + parser extensions: Arrow token, param/process block grammar, DSP primitive syntax, all Phase 4 AST types [TDD]
-- [ ] 04-02-PLAN.md — Type checker updates + IR extension: remove reserved errors, param validation, SfgNode DSP variants, lower() for process blocks [TDD]
-- [ ] 04-03-PLAN.md — Codegen + sim extension: FloatParam emission, per-node process body, fundsp DSP primitive mapping, reference tests [TDD]
-- [ ] 04-04-PLAN.md — SequinsPingPong reference plugin: write .sqns, build VST3, validate in Logic Pro (checkpoint)
+- [x] 04-01-PLAN.md — Lexer + parser extensions: Arrow token, param/process block grammar, DSP primitive syntax, all Phase 4 AST types [TDD]
+- [x] 04-02-PLAN.md — Type checker updates + IR extension: remove reserved errors, param validation, SfgNode DSP variants, lower() for process blocks [TDD]
+- [x] 04-03-PLAN.md — Codegen + sim extension: FloatParam emission, per-node process body, fundsp DSP primitive mapping, reference tests [TDD]
+- [x] 04-04-PLAN.md — SequinsDelay reference plugin: write .sqns, build VST3, validate in Logic Pro (checkpoint)
+
+### Phase 5: Verification + Documentation Cleanup
+**Goal**: Close all audit gaps — retroactive Phase 2 verification, update stale documentation, rebuild release binary, and add end-to-end codegen coverage for oscillator/ADSR
+**Depends on**: Phase 4
+**Requirements**: DSP-01, TOOL-01, TOOL-03, TOOL-04 (closing verification gap)
+**Gap Closure:** Closes all gaps from v1.0 milestone audit
+**Success Criteria** (what must be TRUE):
+  1. Phase 2 has a VERIFICATION.md confirming all 6 success criteria against the actual codebase
+  2. All 20 REQUIREMENTS.md checkboxes match actual completion status (no stale `[ ]` on completed requirements)
+  3. ROADMAP.md progress table reflects actual phase completion
+  4. `target/release/sequins` binary is current (post-Phase-4, handles params/process blocks)
+  5. An oscillator or ADSR .sqns fixture compiles via `sequins build` without errors (codegen end-to-end coverage)
+**Plans**: 1 plan
+
+Plans:
+- [ ] 05-01-PLAN.md — Retroactive Phase 2 verification, documentation updates, release binary rebuild, codegen coverage fixture
 
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Compiler Frontend | 4/4 | Complete | 2026-02-17 |
 | 2. Codegen + Shippable Slice | 4/4 | Complete | 2026-02-17 |
 | 3. Signal Flow Graph + DSP Simulation | 3/3 | Complete | 2026-02-17 |
-| 4. DSP Stdlib + Reference Plugin | 0/4 | Not started | - |
+| 4. DSP Stdlib + Reference Plugin | 4/4 | Complete | 2026-02-17 |
+| 5. Verification + Documentation Cleanup | 0/1 | Not started | - |
