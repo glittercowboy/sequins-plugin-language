@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 3 — Signal Flow Graph + DSP Simulation (Phase 2 complete)
+**Current focus:** Phase 4 — DSP Stdlib + Reference Plugin (Phase 3 complete)
 
 ## Current Position
 
-Phase: 3 of 4 (Signal Flow Graph + DSP Simulation) — COMPLETE
-Plan: 3 of 3 in current phase — COMPLETE
-Status: Phase 03 complete — test block grammar, sequins test CLI, end-to-end DSP validation
-Last activity: 2026-02-17 — Plan 03-03 complete (test blocks parsed, sequins test CLI, 3/3 tests pass)
+Phase: 4 of 4 (DSP Stdlib + Reference Plugin) — IN PROGRESS
+Plan: 1 of 4 in current phase — COMPLETE
+Status: Phase 04 plan 01 complete — lexer/parser extended with Phase 4 grammar (params, process, DSP nodes)
+Last activity: 2026-02-17 — Plan 04-01 complete (Arrow/DotDot tokens, ParamDecl/ProcessBlock AST, 45 tests pass)
 
-Progress: [██████████████] 80%
+Progress: [███████████████] 85%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 11
-- Average duration: 6.7 min
-- Total execution time: ~1.25 hours
+- Total plans completed: 12
+- Average duration: 6.9 min
+- Total execution time: ~1.5 hours
 
 **By Phase:**
 
@@ -30,9 +30,10 @@ Progress: [██████████████] 80%
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
 | 03-signal-flow-graph-dsp-simulation | 3 of 3 | ~34 min | 11.3 min |
+| 04-dsp-stdlib-reference-plugin | 1 of 4 | ~10 min | 10 min |
 
 **Recent Trend:**
-- Last 5 plans: 8 min
+- Last 5 plans: 9 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -88,6 +89,11 @@ Recent decisions affecting current work:
 - [Phase 03]: Ast changed from enum Ast::Plugin to struct Ast { items: Vec<TopLevelItem> } — enables test blocks alongside plugin at top level
 - [Phase 03]: Token::Test no longer reserved (E0407 removed) — test blocks active in Phase 3
 - [Phase 03]: TypedAst.tests: Vec<TestDecl> passes test blocks to CLI without type-checking — sequins-sim validates assertion correctness
+- [04-01]: Float regex changed from `[0-9]+\.[0-9]*` to `[0-9]+\.[0-9]+` — trailing-dot floats not valid; prevents `20.` consuming first `.` of range `..` in `[20..20000]`
+- [04-01]: DspNode::LiteralFloat added — named arg values like `q: 0.7` require a literal float DspNode; plan omitted this variant
+- [04-01]: gain_call parser matches any SnakeIdent+(float) structurally; type checker (Plan 04-02) validates ident is "gain"
+- [04-01]: Params/Process TopLevelItem variants pass through type checker without validation — Phase 4 type checker is Plan 04-02
+- [04-01]: DotDot token `..` added (not two Dot tokens) — simpler range parser, no ambiguity with channel access `.`
 
 ### Pending Todos
 
@@ -102,5 +108,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 03-03-PLAN.md — test block grammar + sequins test CLI (Phase 3 complete)
-Resume file: .planning/phases/04-*/04-01-PLAN.md (Phase 4: param syntax + advanced DSP)
+Stopped at: Completed 04-01-PLAN.md — Phase 4 lexer/parser (Arrow, params, process, DSP nodes, 45 tests pass)
+Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-02-PLAN.md
