@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 5 — Verification + Documentation Cleanup (Phase 4 complete)
+**Current focus:** Phase 5 COMPLETE — Sequins v1.0 fully verified. All audit gaps closed.
 
 ## Current Position
 
-Phase: 5 of 5 (Verification + Documentation Cleanup) — IN PROGRESS
-Plan: 1 of 1 in current phase — Executing
-Status: Executing Phase 5 gap closure — writing retroactive Phase 2 VERIFICATION.md, rebuilding release binary, proving osc/adsr codegen end-to-end.
-Last activity: 2026-02-17 — Plan 05-01 executing (Phase 2 VERIFICATION.md created; Task 2 in progress)
+Phase: 5 of 5 (Verification + Documentation Cleanup) — COMPLETE
+Plan: 1 of 1 in current phase — COMPLETE
+Status: Phase 05 complete — all 5 v1.0 audit gaps closed. Phase 2 VERIFICATION.md written, osc_adsr.sqns codegen fixture proven, release binary rebuilt. Sequins v1.0 fully verified.
+Last activity: 2026-02-17 — Plan 05-01 complete (all audit gaps closed; v1.0 milestone complete)
 
 Progress: [████████████████████] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 13
-- Average duration: 7.2 min
-- Total execution time: ~1.75 hours
+- Total plans completed: 14
+- Average duration: 7.0 min
+- Total execution time: ~1.82 hours
 
 **By Phase:**
 
@@ -31,9 +31,10 @@ Progress: [████████████████████] 100%
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
 | 03-signal-flow-graph-dsp-simulation | 3 of 3 | ~34 min | 11.3 min |
 | 04-dsp-stdlib-reference-plugin | 4 of 4 | ~53 min | 13.3 min |
+| 05-verification-documentation-cleanup | 1 of 1 | 4 min | 4 min |
 
 **Recent Trend:**
-- Last 5 plans: 12 min
+- Last 5 plans: 8 min
 - Trend: consistent
 
 *Updated after each plan completion*
@@ -110,6 +111,7 @@ Recent decisions affecting current work:
 - [04-04]: Phase 4 plugin struct auto-emits DSP state fields based on SFG node presence (delay_buf, biquad state, sample_rate) — these persist across process() calls
 - [04-04]: initialize() captures host sample_rate into self.sample_rate — process() has no direct access to buffer_config.sample_rate in nih-plug API
 - [04-04]: Output node writes *out_l/*out_r back to buffer — nih-plug in-place processing requires explicit write-back; earlier code had only a comment here
+- [Phase 05]: osc_adsr.sqns uses declared params (not literals in named args) — codegen reads self.params.{name}.smoothed.next() so params must be declared in the params block
 
 ### Pending Todos
 
@@ -124,5 +126,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 04-04-PLAN.md — all phases done
-Resume file: N/A — project complete
+Stopped at: Completed 05-01-PLAN.md — all phases done, v1.0 milestone fully verified
+Resume file: N/A — project complete (v1.0)
