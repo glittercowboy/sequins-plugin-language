@@ -1,0 +1,15 @@
+[package]
+name = "sequins-sim"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sequins-ir = { path = "../sequins-ir" }
+sequins-diagnostics = { path = "../sequins-diagnostics" }
+fundsp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+sequins-types = { path = "../sequins-types" }
