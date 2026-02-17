@@ -195,6 +195,7 @@ mod tests {
             plugin_name: "GainPlugin".to_string(),
             source_file: "gain.sqns".to_string(),
             gain_node,
+            param_decls: vec![],
             dag,
             gain_idx,
             output_idx,

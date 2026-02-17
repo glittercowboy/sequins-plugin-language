@@ -7,6 +7,15 @@
 // Phase 3 adds SfgNode enum while keeping GainNode fields unchanged so
 // that sequins-codegen can still access graph.gain_node.param_name and
 // graph.gain_node.source_line without modification.
+//
+// Phase 4 adds:
+//   - SfgNode::Input  — audio input source node
+//   - SfgNode::Filter — biquad filter (mode fixed per instance)
+//   - SfgNode::Delay  — delay line with feedback
+//   - SfgNode::Oscillator — oscillator (waveform fixed per instance)
+//   - SfgNode::Envelope — ADSR envelope
+//   - IrParamDecl — parameter metadata for codegen
+//   - FilterMode, Waveform — mode enums matching the AST types
 
 use serde::Serialize;
 use chumsky::span::SimpleSpan;
@@ -30,12 +39,128 @@ pub struct GainNode {
     pub source_line: u32,
 }
 
+/// Filter mode for biquad filter nodes.
+///
+/// Mode is fixed at declaration time (locked decision: mode per instance, not runtime-switchable).
+/// This prevents mode-switching artifacts and makes the intent clear.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilterMode {
+    /// Low-pass filter — passes frequencies below cutoff
+    Lp,
+    /// High-pass filter — passes frequencies above cutoff
+    Hp,
+    /// Band-pass filter — passes frequencies near center
+    Bp,
+    /// Notch (band-reject) filter — attenuates frequencies near center
+    Notch,
+}
+
+/// Oscillator waveform type.
+///
+/// Waveform is fixed at declaration time (locked decision: no runtime waveform switching).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Waveform {
+    Sine,
+    Saw,
+    Square,
+    Triangle,
+}
+
+/// A biquad filter node in the SFG.
+///
+/// Mode is fixed per instance — no runtime switching.
+/// freq_param and q_param refer to declared param names (for codegen/sim lookup).
+/// q_literal is an alternative when Q is a literal value (e.g., `q: 0.7`).
+#[derive(Debug, Clone)]
+pub struct FilterNode {
+    /// Filter mode (fixed at declaration time)
+    pub mode: FilterMode,
+    /// Name of the parameter controlling cutoff frequency
+    pub freq_param: String,
+    /// Name of the parameter controlling Q factor (None if using q_literal)
+    pub q_param: Option<String>,
+    /// Literal Q value when not a param reference (e.g., `q: 0.7`)
+    pub q_literal: Option<f32>,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
+/// A delay line node in the SFG.
+///
+/// Feedback is capped at 0.99 at construction time (locked decision: safety cap).
+/// Both time and feedback are driven by declared params.
+#[derive(Debug, Clone)]
+pub struct DelayNode {
+    /// Name of the parameter controlling delay time (in ms — converts to seconds at playback)
+    pub time_param: String,
+    /// Name of the parameter controlling feedback amount (0.0..0.99 safety cap)
+    pub feedback_param: String,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
+/// An oscillator node in the SFG.
+///
+/// Waveform is fixed per instance (locked decision).
+/// freq_param refers to a declared param name.
+#[derive(Debug, Clone)]
+pub struct OscillatorNode {
+    /// Oscillator waveform (fixed at declaration time)
+    pub waveform: Waveform,
+    /// Name of the parameter controlling oscillator frequency (in Hz)
+    pub freq_param: String,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
+/// An ADSR envelope node in the SFG.
+///
+/// All four ADSR parameters are driven by declared params.
+/// Times are stored in ms (the unit of the param declaration) — convert at playback.
+#[derive(Debug, Clone)]
+pub struct EnvelopeNode {
+    /// Name of the parameter controlling attack time (ms)
+    pub attack_param: String,
+    /// Name of the parameter controlling decay time (ms)
+    pub decay_param: String,
+    /// Name of the parameter controlling sustain level (0.0..1.0)
+    pub sustain_param: String,
+    /// Name of the parameter controlling release time (ms)
+    pub release_param: String,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
+/// Parameter metadata for codegen and sim.
+///
+/// Lowered from ParamDecl in the AST. The display_name is derived from the
+/// snake_case ident (e.g., "cutoff_freq" → "Cutoff Freq") or overridden by
+/// the optional display_override in the .sqns source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IrParamDecl {
+    /// Snake_case parameter name (e.g., "cutoff_freq")
+    pub name: String,
+    /// Display name for DAW UI (e.g., "Cutoff Freq")
+    pub display_name: String,
+    /// Physical unit of the parameter
+    pub unit: sequins_parser::ParamUnit,
+    /// Default value (in declared unit)
+    pub default: f32,
+    /// Minimum value of the allowed range
+    pub range_min: f32,
+    /// Maximum value of the allowed range
+    pub range_max: f32,
+}
+
 /// A node in the Signal Flow Graph DAG.
 ///
 /// Each vertex in the StableDiGraph<SfgNode, ()> is one of these variants.
 /// The label() method provides a display name for cycle error messages.
 ///
 /// Span data is carried for source-mapping when emitting graph diagnostics.
+///
+/// Phase 3: Gain + Output
+/// Phase 4: + Input, Filter, Delay, Oscillator, Envelope
 #[derive(Debug, Clone)]
 pub enum SfgNode {
     /// A gain processing node. Wraps the gain-specific metadata for codegen.
@@ -45,16 +170,35 @@ pub enum SfgNode {
         /// Source span of the `output` declaration in the .sqns source.
         span: SimpleSpan,
     },
+    /// The audio input source node (Phase 4).
+    /// Represents `input` in a process block chain expression.
+    Input {
+        /// Source span of the `input` reference in the .sqns source.
+        span: SimpleSpan,
+    },
+    /// A biquad filter node (Phase 4).
+    Filter(FilterNode),
+    /// A delay line node with feedback (Phase 4).
+    Delay(DelayNode),
+    /// An oscillator node (Phase 4).
+    Oscillator(OscillatorNode),
+    /// An ADSR envelope node (Phase 4).
+    Envelope(EnvelopeNode),
 }
 
 impl SfgNode {
     /// Display name for this node, used in cycle error messages.
     ///
-    /// Example: "cycle detected in signal flow: gain -> output -> gain"
+    /// Example: "cycle detected in signal flow: input -> filter -> output"
     pub fn label(&self) -> &str {
         match self {
             SfgNode::Gain(_) => "gain",
             SfgNode::Output { .. } => "output",
+            SfgNode::Input { .. } => "input",
+            SfgNode::Filter(_) => "filter",
+            SfgNode::Delay(_) => "delay",
+            SfgNode::Oscillator(_) => "oscillator",
+            SfgNode::Envelope(_) => "envelope",
         }
     }
 
@@ -68,6 +212,11 @@ impl SfgNode {
             // threads the raw source byte offsets through lower().
             SfgNode::Gain(_) => SimpleSpan::from(0..0),
             SfgNode::Output { span } => *span,
+            SfgNode::Input { span } => *span,
+            SfgNode::Filter(n) => n.span,
+            SfgNode::Delay(n) => n.span,
+            SfgNode::Oscillator(n) => n.span,
+            SfgNode::Envelope(n) => n.span,
         }
     }
 }

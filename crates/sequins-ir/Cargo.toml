@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 sequins-types = { path = "../sequins-types" }
+sequins-parser = { path = "../sequins-parser" }
 sequins-diagnostics = { path = "../sequins-diagnostics" }
 serde = { workspace = true }
 petgraph = { workspace = true }

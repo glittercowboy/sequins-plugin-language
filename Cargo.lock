@@ -812,6 +812,7 @@ dependencies = [
  "insta",
  "petgraph",
  "sequins-diagnostics",
+ "sequins-parser",
  "sequins-types",
  "serde",
 ]

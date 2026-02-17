@@ -102,6 +102,23 @@ impl SfgInterpreter {
                     // Output sink — the gain node's output IS the final output.
                     // No additional fundsp unit needed for pass-through.
                 }
+                SfgNode::Input { .. } => {
+                    // Phase 4: Input source node — pass-through in simulation.
+                    // Full implementation in Plan 04-03 (simulation backend extension).
+                }
+                SfgNode::Filter(_) => {
+                    // Phase 4: Filter node — simulation implementation in Plan 04-03.
+                    // For now, use identity pass-through to avoid blocking existing tests.
+                }
+                SfgNode::Delay(_) => {
+                    // Phase 4: Delay node — simulation implementation in Plan 04-03.
+                }
+                SfgNode::Oscillator(_) => {
+                    // Phase 4: Oscillator node — simulation implementation in Plan 04-03.
+                }
+                SfgNode::Envelope(_) => {
+                    // Phase 4: Envelope node — simulation implementation in Plan 04-03.
+                }
             }
         }
 

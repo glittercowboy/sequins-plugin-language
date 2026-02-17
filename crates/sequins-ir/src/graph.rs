@@ -5,11 +5,14 @@
 //   - plugin_name()  → the original PascalCase plugin name (e.g., "GainPlugin")
 //   - crate_name()   → the Cargo package name (e.g., "gainplugin")
 //   - source_file    → path to the .sqns source
-//   - gain_node      → the implicit gain parameter
+//   - gain_node      → the implicit gain parameter (Phase 2/3 compat)
+//
+// Phase 4 additions:
+//   - param_decls: Vec<IrParamDecl> — declared parameters for codegen/sim
 //
 // Internals (pub(crate) — visible within sequins-ir only):
 //   - dag: StableDiGraph<SfgNode, ()> — the actual signal flow graph
-//   - gain_idx: NodeIndex — petgraph index of the gain node
+//   - gain_idx: NodeIndex — petgraph index of the gain node (Phase 2/3 compat)
 //   - output_idx: NodeIndex — petgraph index of the output sink node
 //
 // schedule() is the single source of topological ordering for both codegen and sim.
@@ -17,7 +20,7 @@
 use petgraph::graph::NodeIndex;
 use petgraph::stable_graph::StableDiGraph;
 
-use crate::node::{GainNode, SfgNode};
+use crate::node::{GainNode, IrParamDecl, SfgNode};
 
 /// Signal Flow Graph backed by a petgraph StableDiGraph<SfgNode, ()>.
 ///
@@ -27,7 +30,7 @@ use crate::node::{GainNode, SfgNode};
 ///
 /// The public API (plugin_name, crate_name, source_file, gain_node) is
 /// unchanged from Phase 2 — sequins-codegen compiles against this without
-/// modification. The internal DAG is only accessible within sequins-ir itself.
+/// modification. Phase 4 adds `param_decls` for parameter metadata.
 #[derive(Debug, Clone)]
 pub struct SfgGraph {
     /// PascalCase plugin name as declared in the .sqns source (e.g., "GainPlugin").
@@ -40,7 +43,13 @@ pub struct SfgGraph {
 
     /// The implicit gain node for the gain→output signal path.
     /// Stable public API — codegen accesses param_name and source_line here.
+    /// For Phase 4 plugins with a process block, this is a synthesized placeholder.
     pub gain_node: GainNode,
+
+    /// Parameter declarations lowered from the params block.
+    /// Empty vec for plugins without a params block (backward compat: gain plugin).
+    /// For Phase 4 plugins, each entry maps to a FloatParam in codegen.
+    pub param_decls: Vec<IrParamDecl>,
 
     /// The petgraph DAG representing the signal flow graph.
     /// Edges are directed: source → sink (signal flows along edge direction).
