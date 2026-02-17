@@ -1,0 +1,12 @@
+[package]
+name = "sequins-types"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sequins-parser      = { path = "../sequins-parser" }
+sequins-lexer       = { path = "../sequins-lexer" }
+sequins-diagnostics = { path = "../sequins-diagnostics" }
+
+[dev-dependencies]
+insta = { workspace = true }

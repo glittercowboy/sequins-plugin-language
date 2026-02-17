@@ -1,0 +1,12 @@
+[package]
+name = "sequins-lexer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+logos   = { workspace = true }
+chumsky = { workspace = true }
+sequins-diagnostics = { path = "../sequins-diagnostics" }
+
+[dev-dependencies]
+insta = { workspace = true }
