@@ -8,8 +8,10 @@ name = "sequins"
 path = "src/main.rs"
 
 [dependencies]
+sequins-parser      = { path = "../sequins-parser" }
 sequins-types       = { path = "../sequins-types" }
 sequins-ir          = { path = "../sequins-ir" }
+sequins-sim         = { path = "../sequins-sim" }
 sequins-codegen     = { path = "../sequins-codegen" }
 sequins-diagnostics = { path = "../sequins-diagnostics" }
 clap                = { workspace = true }

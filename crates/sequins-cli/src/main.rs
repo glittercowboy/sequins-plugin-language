@@ -1,8 +1,9 @@
 // sequins-cli: User-facing binary for the Sequins compiler toolchain.
 //
-// Provides two subcommands:
+// Provides three subcommands:
 //   sequins build <file.sqns>   — compile .sqns → .vst3 bundle in ./build/
 //   sequins install <file.sqns> — copy built .vst3 to ~/Library/Audio/Plug-Ins/VST3/
+//   sequins test <file.sqns>    — run DSP simulation against inline test blocks
 //
 // Design decisions (from CONTEXT.md):
 //   - Minimal output on success: `✓ Built GainPlugin.vst3 (1.2s)` — silence = success
@@ -14,6 +15,7 @@
 
 mod build;
 mod install;
+mod test_cmd;
 
 use std::path::PathBuf;
 use std::process;
@@ -49,6 +51,14 @@ enum Commands {
         /// Path to the .sqns source file (used to derive plugin name)
         file: PathBuf,
     },
+    /// Run DSP simulation against inline test blocks in a .sqns file
+    Test {
+        /// Path to the .sqns source file
+        file: PathBuf,
+        /// Output results as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() {
@@ -61,6 +71,7 @@ fn main() {
             debug,
         } => build::run_build(&file, verbose, debug),
         Commands::Install { file } => install::run_install(&file),
+        Commands::Test { file, json } => test_cmd::run_test(&file, json),
     };
 
     if let Err(e) = result {

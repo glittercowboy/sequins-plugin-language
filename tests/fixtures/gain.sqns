@@ -3,3 +3,20 @@ plugin GainPlugin {
   output stereo
   sample_rate
 }
+
+test gain_impulse {
+  signal impulse
+  assert signal_nonzero
+  assert no_denormals
+}
+
+test gain_silence {
+  signal silence
+  assert signal_nonzero = false
+  assert no_denormals
+}
+
+test gain_reference {
+  signal impulse
+  assert output_matches_reference [1.0, 0.0, 0.0, 0.0] tolerance 1e-6
+}
