@@ -1,0 +1,31 @@
+---
+source: crates/sequins-codegen/tests/snapshots.rs
+expression: output
+---
+// GENERATED: params struct with DAW state serialization (TOOL-04)
+// #[id] attributes are stable — changing them breaks DAW preset compatibility.
+#[derive(Params)]
+pub struct MixPluginParams {
+    // GENERATED: auto-bypass for VST3 bypass protocol compliance (TOOL-03)
+    #[id = "bypass"]
+    pub bypass: BoolParam,
+    // GENERATED: from mix.sqns — mix parameter
+    #[id = "mix"]
+    pub mix: FloatParam,
+}
+
+impl Default for MixPluginParams {
+    fn default() -> Self {
+        Self {
+            // GENERATED: auto-bypass — always present per VST3 protocol (TOOL-03)
+            bypass: BoolParam::new("Bypass", false).make_bypass(),
+            // GENERATED: from mix.sqns — mix parameter
+mix: FloatParam::new(
+"Mix",
+0.500000,
+FloatRange::Linear { min: 0.000000, max: 1.000000 },
+)
+.with_smoother(SmoothingStyle::Linear(5.0)),
+        }
+    }
+}

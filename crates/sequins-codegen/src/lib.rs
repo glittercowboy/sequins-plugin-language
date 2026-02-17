@@ -17,7 +17,7 @@ pub mod class_id;
 pub mod emit;
 pub mod template;
 
-pub use emit::emit_plugin;
+pub use emit::{emit_params_from_decls, emit_plugin, emit_process_from_sfg};
 
 use sequins_ir::SfgGraph;
 use std::fs;

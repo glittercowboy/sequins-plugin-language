@@ -791,6 +791,7 @@ dependencies = [
  "indoc",
  "insta",
  "sequins-ir",
+ "sequins-parser",
  "sequins-types",
 ]
 

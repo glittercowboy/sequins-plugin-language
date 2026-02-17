@@ -1,0 +1,32 @@
+---
+source: crates/sequins-codegen/tests/snapshots.rs
+expression: output
+---
+// GENERATED: params struct with DAW state serialization (TOOL-04)
+// #[id] attributes are stable — changing them breaks DAW preset compatibility.
+#[derive(Params)]
+pub struct FilterPluginParams {
+    // GENERATED: auto-bypass for VST3 bypass protocol compliance (TOOL-03)
+    #[id = "bypass"]
+    pub bypass: BoolParam,
+    // GENERATED: from filter.sqns — freq parameter
+    #[id = "freq"]
+    pub freq: FloatParam,
+}
+
+impl Default for FilterPluginParams {
+    fn default() -> Self {
+        Self {
+            // GENERATED: auto-bypass — always present per VST3 protocol (TOOL-03)
+            bypass: BoolParam::new("Bypass", false).make_bypass(),
+            // GENERATED: from filter.sqns — freq parameter
+freq: FloatParam::new(
+"Freq",
+440.000000,
+FloatRange::Skewed { min: 20.000000, max: 20000.000000, factor: FloatRange::skew_factor(-2.0) },
+)
+.with_smoother(SmoothingStyle::Logarithmic(5.0))
+                    .with_unit(" Hz"),
+        }
+    }
+}

@@ -10,8 +10,15 @@
 //   - test_class_id_different_names: different names → different IDs
 //   - test_cargo_toml_template: snapshot Cargo.toml output
 //   - test_bundler_toml_template: snapshot bundler.toml output
+//
+// Phase 4 additional tests:
+//   - test_emit_params_hz: FloatParam with Skewed range and " Hz" unit
+//   - test_emit_params_linear: FloatParam with Linear range and no unit
+//   - test_emit_process_gain: correct per-sample gain code
+//   - test_emit_process_filter: biquad coefficients + stereo state variables
+//   - test_no_mutex_in_generated_code: generated code never contains "Mutex"
 
-use sequins_codegen::{emit_plugin};
+use sequins_codegen::{emit_params_from_decls, emit_plugin, emit_process_from_sfg};
 use sequins_codegen::class_id::plugin_class_id;
 use sequins_codegen::template::{cargo_toml, bundler_toml};
 
@@ -158,4 +165,258 @@ fn test_fnv_class_id_stable() {
     // If the hash value ever changes, a test failure here signals a breaking change
     // for any existing deployed plugins (DAW would lose preset associations).
     insta::assert_debug_snapshot!(id1);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 codegen tests
+// ---------------------------------------------------------------------------
+
+/// Helper: build a Phase 4 SfgGraph with a `param freq: Hz = 440 [20..20000]` declaration.
+///
+/// Tests the Hz FloatParam codegen path: Skewed range with skew_factor(-2.0),
+/// Logarithmic(5.0) smoother, " Hz" unit string.
+///
+/// Note: params and process are top-level blocks (siblings of plugin, not nested inside).
+fn make_freq_param_graph() -> sequins_ir::SfgGraph {
+    let src = r#"plugin FilterPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param freq: Hz = 440 [20..20000]
+}"#;
+    let (typed_opt, bag) = sequins_types::check(src, "filter.sqns");
+    assert!(
+        !bag.has_errors(),
+        "test setup failed: freq param source has type errors: {:?}",
+        bag.diagnostics()
+    );
+    let typed = typed_opt.expect("test setup failed: no TypedAst");
+    sequins_ir::lower(&typed, "filter.sqns")
+}
+
+/// Helper: build a Phase 4 SfgGraph with a `param mix: = 0.5 [0..1]` declaration.
+///
+/// Tests the Linear FloatParam codegen path: Linear range, Linear(5.0) smoother,
+/// no unit string.
+fn make_linear_param_graph() -> sequins_ir::SfgGraph {
+    let src = r#"plugin MixPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param mix: = 0.5 [0..1]
+}"#;
+    let (typed_opt, bag) = sequins_types::check(src, "mix.sqns");
+    assert!(
+        !bag.has_errors(),
+        "test setup failed: linear param source has type errors: {:?}",
+        bag.diagnostics()
+    );
+    let typed = typed_opt.expect("test setup failed: no TypedAst");
+    sequins_ir::lower(&typed, "mix.sqns")
+}
+
+/// Helper: build a Phase 4 SfgGraph with a gain node in the process block.
+///
+/// Tests the Gain process body codegen: smoothed param access, signal_l/r multiplication.
+fn make_gain_process_graph() -> sequins_ir::SfgGraph {
+    let src = r#"plugin GainProcessPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param gain: = 1.0 [0..2]
+}
+
+process {
+    input -> gain(1.0) -> output
+}"#;
+    let (typed_opt, bag) = sequins_types::check(src, "gain_process.sqns");
+    assert!(
+        !bag.has_errors(),
+        "test setup failed: gain process source has type errors: {:?}",
+        bag.diagnostics()
+    );
+    let typed = typed_opt.expect("test setup failed: no TypedAst");
+    sequins_ir::lower(&typed, "gain_process.sqns")
+}
+
+/// Helper: build a Phase 4 SfgGraph with a filter node in the process block.
+///
+/// Tests the Filter process body codegen: biquad coefficients + stereo state variables.
+fn make_filter_process_graph() -> sequins_ir::SfgGraph {
+    let src = r#"plugin FilterProcessPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param freq: Hz = 1000 [20..20000]
+}
+
+process {
+    input -> filter lp(freq: freq, q: 0.7) -> output
+}"#;
+    let (typed_opt, bag) = sequins_types::check(src, "filter_process.sqns");
+    assert!(
+        !bag.has_errors(),
+        "test setup failed: filter process source has type errors: {:?}",
+        bag.diagnostics()
+    );
+    let typed = typed_opt.expect("test setup failed: no TypedAst");
+    sequins_ir::lower(&typed, "filter_process.sqns")
+}
+
+/// Verify that emit_params_from_decls() produces a FloatParam with Skewed range and " Hz" unit.
+///
+/// Hz parameters must use FloatRange::Skewed (for perceptual logarithmic spacing)
+/// and SmoothingStyle::Logarithmic(5.0) to match human hearing.
+#[test]
+fn test_emit_params_hz() {
+    let graph = make_freq_param_graph();
+    assert!(
+        !graph.param_decls.is_empty(),
+        "freq param graph must have param_decls"
+    );
+
+    let output = emit_params_from_decls("FilterPlugin", &graph.param_decls, "filter.sqns");
+    insta::assert_snapshot!("emit_params_hz", output);
+
+    // Contract checks
+    assert!(
+        output.contains("FloatRange::Skewed"),
+        "Hz param must use Skewed range, got:\n{output}"
+    );
+    assert!(
+        output.contains("skew_factor"),
+        "Hz param must include skew_factor, got:\n{output}"
+    );
+}
+
+/// Verify that emit_params_from_decls() produces a FloatParam with Linear range and no unit.
+///
+/// Linear parameters use FloatRange::Linear and SmoothingStyle::Linear(5.0).
+/// No unit string is appended.
+#[test]
+fn test_emit_params_linear() {
+    let graph = make_linear_param_graph();
+    assert!(
+        !graph.param_decls.is_empty(),
+        "linear param graph must have param_decls"
+    );
+
+    let output = emit_params_from_decls("MixPlugin", &graph.param_decls, "mix.sqns");
+    insta::assert_snapshot!("emit_params_linear", output);
+
+    // Contract checks
+    assert!(
+        output.contains("FloatRange::Linear"),
+        "Linear param must use Linear range, got:\n{output}"
+    );
+    assert!(
+        !output.contains("FloatRange::Skewed"),
+        "Linear param must NOT use Skewed range, got:\n{output}"
+    );
+}
+
+/// Verify that emit_process_from_sfg() produces correct per-sample gain code.
+///
+/// Gain process body must:
+/// - Read smoothed param value
+/// - Apply to signal_l and signal_r
+/// - Use the correct param name
+#[test]
+fn test_emit_process_gain() {
+    let graph = make_gain_process_graph();
+    let output = emit_process_from_sfg(&graph);
+    insta::assert_snapshot!("emit_process_gain", output);
+
+    // Contract checks
+    assert!(
+        output.contains("smoothed.next()"),
+        "gain process must read smoothed param, got:\n{output}"
+    );
+    assert!(
+        output.contains("signal_l"),
+        "gain process must operate on signal_l, got:\n{output}"
+    );
+    assert!(
+        output.contains("signal_r"),
+        "gain process must operate on signal_r, got:\n{output}"
+    );
+    assert!(
+        !output.contains("Mutex"),
+        "generated code must not contain Mutex, got:\n{output}"
+    );
+}
+
+/// Verify that emit_process_from_sfg() emits biquad coefficients for filter nodes.
+///
+/// Filter process body must:
+/// - Emit RBJ Audio EQ Cookbook biquad coefficient calculation
+/// - Apply independently to both L and R channels (stereo)
+/// - Use smoothed param for cutoff frequency
+#[test]
+fn test_emit_process_filter() {
+    let graph = make_filter_process_graph();
+    let output = emit_process_from_sfg(&graph);
+    insta::assert_snapshot!("emit_process_filter", output);
+
+    // Contract checks
+    assert!(
+        output.contains("biquad") || output.contains("filter_alpha"),
+        "filter process must emit biquad coefficients, got:\n{output}"
+    );
+    assert!(
+        output.contains("signal_l") && output.contains("signal_r"),
+        "filter process must apply to both channels, got:\n{output}"
+    );
+    assert!(
+        !output.contains("Mutex"),
+        "generated code must not contain Mutex, got:\n{output}"
+    );
+}
+
+/// Verify that emit_plugin() for the gain plugin produces no Mutex anywhere.
+///
+/// No Mutex is the fundamental correctness constraint for nih-plug's process()
+/// which takes &mut self. Mutex would be unnecessary and would cause deadlocks.
+#[test]
+fn test_no_mutex_in_generated_code() {
+    let graph = make_gain_graph();
+    let output = emit_plugin(&graph);
+    assert!(
+        !output.contains("Mutex"),
+        "generated gain plugin must not contain Mutex, got:\n{output}"
+    );
+}
+
+/// Verify that emit_plugin() dispatches correctly for Phase 4 graphs with param_decls.
+///
+/// A Phase 4 plugin (non-empty param_decls) must produce code that:
+/// - Contains the user-declared param name as a FloatParam
+/// - Uses the correct FloatRange for the param's unit
+/// - Does NOT use the Phase 3 hardcoded "gain" param
+#[test]
+fn test_emit_plugin_phase4_dispatch() {
+    let graph = make_freq_param_graph();
+    let output = emit_plugin(&graph);
+    insta::assert_snapshot!("emit_plugin_phase4_freq", output);
+
+    assert!(
+        !output.contains("Mutex"),
+        "Phase 4 plugin must not contain Mutex, got:\n{output}"
+    );
+    assert!(
+        output.contains("FloatRange::Skewed"),
+        "Phase 4 plugin with Hz param must use Skewed range, got:\n{output}"
+    );
+    assert!(
+        output.contains("pub freq: FloatParam"),
+        "Phase 4 plugin must declare 'freq' FloatParam, got:\n{output}"
+    );
 }

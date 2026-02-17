@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 sequins-ir = { path = "../sequins-ir" }
+sequins-parser = { path = "../sequins-parser" }
 indoc = { workspace = true }
 fnv = { workspace = true }
 

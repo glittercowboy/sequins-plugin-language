@@ -129,6 +129,34 @@ impl SfgGraph {
             })
             .collect()
     }
+
+    /// Returns only the nodes that are connected (have at least one edge) in topological order.
+    ///
+    /// This filters out synthetic placeholder nodes (like the implicit gain node added by
+    /// `lower_with_process` for backward-compat) that have no edges in the DAG.
+    ///
+    /// Used by Phase 4 codegen and simulation backends to skip placeholder nodes.
+    ///
+    /// # Panics
+    /// Panics if the graph contains a cycle (see schedule()).
+    pub fn schedule_connected_nodes(&self) -> Vec<&SfgNode> {
+        self.schedule()
+            .into_iter()
+            .filter(|&idx| {
+                // Include nodes with at least one incoming or outgoing edge
+                self.dag.edges(idx).next().is_some()
+                    || self.dag
+                        .edges_directed(idx, petgraph::Direction::Incoming)
+                        .next()
+                        .is_some()
+            })
+            .map(|idx| {
+                self.dag
+                    .node_weight(idx)
+                    .expect("schedule() returned an invalid NodeIndex — this is a bug in sequins-ir")
+            })
+            .collect()
+    }
 }
 
 // NOTE: SfgGraph no longer derives Serialize because StableDiGraph does not
