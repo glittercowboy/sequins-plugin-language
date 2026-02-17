@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 6 — IR Foundation and Codegen Refactor
-Plan: Not started
-Status: Roadmap defined, ready to plan Phase 6
-Last activity: 2026-02-17 — v1.1 roadmap created (Phases 6-10)
+Plan: 1 of 2 complete (06-01 done, 06-02 pending)
+Status: In progress
+Last activity: 2026-02-17 — 06-01 complete (QUAL-01 regression guard + indexed schedule API)
 
 **Progress bar:** Phase 6 of 10 (Phases 1-5 complete, Phases 6-10 pending)
 
@@ -38,6 +38,7 @@ Last activity: 2026-02-17 — v1.1 roadmap created (Phases 6-10)
 - Trend: consistent
 
 *Updated after each plan completion*
+| Phase 06-ir-foundation-codegen-refactor P01 | 6 | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -112,6 +113,8 @@ Recent decisions affecting current work:
 - [04-04]: initialize() captures host sample_rate into self.sample_rate — process() has no direct access to buffer_config.sample_rate in nih-plug API
 - [04-04]: Output node writes *out_l/*out_r back to buffer — nih-plug in-place processing requires explicit write-back; earlier code had only a comment here
 - [Phase 05]: osc_adsr.sqns uses declared params (not literals in named args) — codegen reads self.params.{name}.smoothed.next() so params must be declared in the params block
+- [06-01]: QUAL-01 snapshots accepted at plan start — ground truth before any v1.1 codegen changes touch emit.rs; emit_from_fixture() helper drives full .sqns → emit_plugin() pipeline
+- [06-01]: schedule_connected_nodes_indexed() reuses filter predicate from schedule_connected_nodes() with .enumerate() — no new filtering logic, position sequencing is correct by construction
 
 ### v1.1 Architecture Decisions
 
@@ -141,5 +144,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: v1.1 roadmap created
-Resume file: .planning/ROADMAP.md (Phase 6 ready for /gsd:plan-phase 6)
+Stopped at: Completed 06-01-PLAN.md (QUAL-01 regression guard + indexed schedule API)
+Resume file: .planning/phases/06-ir-foundation-codegen-refactor/06-02-PLAN.md
