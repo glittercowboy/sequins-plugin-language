@@ -5,29 +5,30 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 1 — Compiler Frontend COMPLETE. Ready for Phase 2.
+**Current focus:** Phase 2 — Codegen + Shippable Slice (Plan 1 of 4 complete)
 
 ## Current Position
 
-Phase: 1 of 4 (Compiler Frontend)
-Plan: 4 of 4 in current phase — PHASE COMPLETE
-Status: Phase 1 complete, ready to begin Phase 2
-Last activity: 2026-02-17 — Plan 01-04 complete (sequins-types type checker with E0300-E0407, AudioContext resolution, full pipeline)
+Phase: 2 of 4 (Codegen + Shippable Slice)
+Plan: 1 of 4 in current phase — COMPLETE
+Status: Plan 02-01 complete (sequins-ir SFG stub); Plan 02-02 (codegen) next
+Last activity: 2026-02-17 — Plan 02-01 complete (sequins-ir: lower(TypedAst) → SfgGraph, GainNode, 3 snapshot tests)
 
-Progress: [████░░░░░░] 25%
+Progress: [█████░░░░░] 31%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 4
+- Total plans completed: 5
 - Average duration: 5 min
-- Total execution time: ~0.3 hours
+- Total execution time: ~0.35 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-compiler-frontend | 4 | 20 min | 5 min |
+| 02-codegen-shippable-slice | 1 | 3 min | 3 min |
 
 **Recent Trend:**
 - Last 5 plans: 5 min
@@ -59,6 +60,10 @@ Recent decisions affecting current work:
 - [01-04]: Parser accepts SnakeIdent as plugin name so wrong-case lowercase names (gain) reach the type checker for E0300 instead of generic E0101
 - [01-04]: Reserved keyword pre-scan runs on raw token stream (lex_vec) before parsing — eliminates E0100 generic errors in favor of precise E04xx phase hints
 - [01-04]: camelCase names like myGain produce parser-level errors — lexer splits my + Gain into two tokens, known limitation documented, not worth changing locked lexer snapshots
+- [02-01]: source_line hardcoded to 1 in Phase 2 SFG stub — lower() lacks raw source string; plugin is always declared at line 1; Phase 3 will thread source through for exact byte-to-line conversion
+- [02-01]: crate_name() returns all-lowercase with no separators — "GainPlugin" → "gainplugin" matching Cargo package name convention; bundle display name comes from bundler.toml separately
+- [02-01]: GainNode param_name hardcoded to "gain" — .sqns param syntax is Phase 4; gain is implicit for shippable slice
+- [02-01]: SfgGraph is a flat struct in Phase 2 — Phase 3 replaces internals with petgraph DAG; public API (plugin_name, crate_name, gain_node) kept stable for codegen
 
 ### Pending Todos
 
@@ -73,5 +78,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 01-04-PLAN.md — sequins-types type checker with AudioContext resolution, E0300-E0407 validation, full pipeline. Phase 1 complete.
-Resume file: .planning/phases/02-dsp-layer/ (Phase 2 begins next)
+Stopped at: Completed 02-01-PLAN.md — sequins-ir SFG stub with lower(TypedAst) → SfgGraph, GainNode, 3 snapshot tests locked
+Resume file: .planning/phases/02-codegen-shippable-slice/02-02-PLAN.md
