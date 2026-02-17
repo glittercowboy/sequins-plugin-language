@@ -1,0 +1,15 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+expression: bag.diagnostics()
+---
+[
+    Diagnostic {
+        code: "E0102",
+        severity: Error,
+        span_start: 45,
+        span_end: 45,
+        message: "Expected '}' to close plugin block, found end of file",
+        hint: "Add '}' to close the plugin block (error near line 3)",
+        phase: Parser,
+    },
+]

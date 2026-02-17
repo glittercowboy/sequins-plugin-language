@@ -1,0 +1,24 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+expression: bag.diagnostics()
+---
+[
+    Diagnostic {
+        code: "E0100",
+        severity: Error,
+        span_start: 16,
+        span_end: 21,
+        message: "Expected newline, 'input', 'output', 'sample_rate', found ''param' (reserved)'",
+        hint: "Provide one of: newline, 'input', 'output', 'sample_rate'",
+        phase: Parser,
+    },
+    Diagnostic {
+        code: "E0100",
+        severity: Error,
+        span_start: 44,
+        span_end: 50,
+        message: "Expected newline, 'input', 'output', 'sample_rate', found ''filter' (reserved)'",
+        hint: "Provide one of: newline, 'input', 'output', 'sample_rate'",
+        phase: Parser,
+    },
+]

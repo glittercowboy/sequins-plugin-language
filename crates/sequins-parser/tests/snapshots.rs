@@ -98,12 +98,14 @@ fn test_missing_plugin_name() {
 
 #[test]
 fn test_two_errors_both_reported() {
-    // Two plugin blocks each with a problem: first missing name, second missing brace
-    let src = "plugin {\n  input stereo\n}\nplugin Gain {\n  input stereo\n";
+    // Valid items interleaved with invalid items — error recovery emits an error for
+    // each invalid segment and continues so the next valid item is still parsed.
+    // Pattern: bad → good → bad — ensures parser recovers between errors.
+    let src = "plugin Gain {\n  param foo\n  output stereo\n  filter bar\n  input stereo\n}";
     let (_ast, bag) = parse_with_errors(src);
     assert!(
         bag.len() >= 2,
-        "Expected at least 2 errors, got {}: {:?}",
+        "Expected at least 2 errors (one per bad body item), got {}: {:?}",
         bag.len(),
         bag.diagnostics()
     );

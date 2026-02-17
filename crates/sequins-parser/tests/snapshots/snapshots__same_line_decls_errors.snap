@@ -1,0 +1,15 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+expression: bag.diagnostics()
+---
+[
+    Diagnostic {
+        code: "E0100",
+        severity: Error,
+        span_start: 29,
+        span_end: 35,
+        message: "Expected newline, found ''output''",
+        hint: "Provide one of: newline",
+        phase: Parser,
+    },
+]

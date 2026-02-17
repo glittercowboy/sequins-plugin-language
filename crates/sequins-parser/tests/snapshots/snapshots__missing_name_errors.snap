@@ -1,0 +1,15 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+expression: bag.diagnostics()
+---
+[
+    Diagnostic {
+        code: "E0101",
+        severity: Error,
+        span_start: 7,
+        span_end: 8,
+        message: "Expected a plugin name, found ''{''",
+        hint: "Plugin declarations require a PascalCase name (e.g., 'plugin Gain {{ ... }}')",
+        phase: Parser,
+    },
+]
