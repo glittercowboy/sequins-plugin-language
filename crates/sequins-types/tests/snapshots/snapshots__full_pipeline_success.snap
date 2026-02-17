@@ -1,0 +1,28 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: ast
+---
+TypedAst {
+    plugin: PluginDecl {
+        name: "Chorus",
+        name_span: 7..13,
+        body: [
+            Io(
+                IoDecl {
+                    kind: Input,
+                    span: 18..30,
+                    audio_context: AudioPath,
+                },
+            ),
+            Io(
+                IoDecl {
+                    kind: Output,
+                    span: 33..46,
+                    audio_context: AudioPath,
+                },
+            ),
+        ],
+        span: 0..48,
+        audio_context: NonAudioPath,
+    },
+}

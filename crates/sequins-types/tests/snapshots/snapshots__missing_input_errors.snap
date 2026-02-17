@@ -1,0 +1,18 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: render_errors(&bag)
+---
+Object {
+    "diagnostics": Array [
+        Object {
+            "code": String("E0301"),
+            "hint": String("Add 'input stereo' to the plugin body"),
+            "message": String("Plugin is missing an 'input' declaration"),
+            "phase": String("TypeChecker"),
+            "severity": String("Error"),
+            "span_end": Number(31),
+            "span_start": Number(0),
+        },
+    ],
+    "error_count": Number(1),
+}

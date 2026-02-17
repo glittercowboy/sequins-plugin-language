@@ -1,0 +1,18 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: render_errors(&bag)
+---
+Object {
+    "diagnostics": Array [
+        Object {
+            "code": String("E0300"),
+            "hint": String("Did you mean 'Gain'?"),
+            "message": String("Plugin name 'gain' must be PascalCase (start with an uppercase letter)"),
+            "phase": String("TypeChecker"),
+            "severity": String("Error"),
+            "span_end": Number(11),
+            "span_start": Number(7),
+        },
+    ],
+    "error_count": Number(1),
+}

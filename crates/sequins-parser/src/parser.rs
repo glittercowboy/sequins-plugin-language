@@ -91,7 +91,7 @@ fn convert_errors<'src>(
             })
             .collect();
 
-        let (code, message, hint) = if expected.iter().any(|e| e.contains("PascalCase")) {
+        let (code, message, hint) = if expected.iter().any(|e| e.contains("PascalCase") || e.contains("snake_case")) {
             (
                 "E0101",
                 format!("Expected a plugin name, found {found_desc}"),
@@ -229,11 +229,18 @@ where
         .then_ignore(optional_newlines.clone());
 
     // ── Plugin declaration ─────────────────────────────────────────────────────
-    // 'plugin' PascalIdent '{' body '}' — captures name_span and total_span
+    // 'plugin' (PascalIdent | SnakeIdent) '{' body '}' — captures name_span and total_span
+    //
+    // Both PascalIdent and SnakeIdent are accepted here. Wrong-case names (e.g., "gain")
+    // are lexed as SnakeIdent — accepting them here lets the type checker emit a precise
+    // E0300 error with a correction hint, instead of a generic E0101 parser error.
+    let plugin_name = choice((
+        just(Token::PascalIdent).map_with(|_, e| e.span()),
+        just(Token::SnakeIdent).map_with(|_, e| e.span()),
+    ));
+
     let plugin_decl = just(Token::Plugin)
-        .ignore_then(
-            just(Token::PascalIdent).map_with(|_, e| e.span())
-        )
+        .ignore_then(plugin_name)
         .then(
             body_items.delimited_by(just(Token::LBrace), just(Token::RBrace))
         )

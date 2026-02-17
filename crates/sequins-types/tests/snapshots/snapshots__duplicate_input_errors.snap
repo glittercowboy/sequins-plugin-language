@@ -1,0 +1,18 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: render_errors(&bag)
+---
+Object {
+    "diagnostics": Array [
+        Object {
+            "code": String("E0303"),
+            "hint": String("Remove the duplicate — only one input declaration is allowed"),
+            "message": String("Duplicate 'input' declaration — only one input is allowed"),
+            "phase": String("TypeChecker"),
+            "severity": String("Error"),
+            "span_end": Number(43),
+            "span_start": Number(31),
+        },
+    ],
+    "error_count": Number(1),
+}

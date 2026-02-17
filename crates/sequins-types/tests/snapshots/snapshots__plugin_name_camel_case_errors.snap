@@ -1,0 +1,18 @@
+---
+source: crates/sequins-types/tests/snapshots.rs
+expression: render_errors(&bag)
+---
+Object {
+    "diagnostics": Array [
+        Object {
+            "code": String("E0100"),
+            "hint": String("Provide one of: '{'"),
+            "message": String("Expected '{', found 'PascalCase name'"),
+            "phase": String("Parser"),
+            "severity": String("Error"),
+            "span_end": Number(13),
+            "span_start": Number(9),
+        },
+    ],
+    "error_count": Number(1),
+}
