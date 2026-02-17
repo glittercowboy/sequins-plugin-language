@@ -88,5 +88,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 02-04-PLAN.md — Phase 2 shippable slice gate cleared (Logic Pro: all 4 checks passed, pluginval CI added)
-Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-PLAN.md (or first plan in phase 03)
+Stopped at: Phase 4 context gathered — all implementation decisions captured (param syntax, DSP primitives, routing, reference plugin)
+Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-CONTEXT.md
