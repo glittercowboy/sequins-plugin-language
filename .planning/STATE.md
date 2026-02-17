@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 4 of 4 (DSP Stdlib + Reference Plugin) — IN PROGRESS
-Plan: 1 of 4 in current phase — COMPLETE
-Status: Phase 04 plan 01 complete — lexer/parser extended with Phase 4 grammar (params, process, DSP nodes)
-Last activity: 2026-02-17 — Plan 04-01 complete (Arrow/DotDot tokens, ParamDecl/ProcessBlock AST, 45 tests pass)
+Plan: 2 of 4 in current phase — COMPLETE
+Status: Phase 04 plan 02 complete — type checker updated (E0400-E0405 removed), TypedAst extended, SfgNode has DSP variants, lower() builds process-block DAGs
+Last activity: 2026-02-17 — Plan 04-02 complete (param validation E0310-E0312, IrParamDecl, SfgNode Filter/Delay/Osc/Env, 117 workspace tests pass)
 
-Progress: [███████████████] 85%
+Progress: [████████████████] 88%
 
 ## Performance Metrics
 
@@ -30,7 +30,7 @@ Progress: [███████████████] 85%
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
 | 03-signal-flow-graph-dsp-simulation | 3 of 3 | ~34 min | 11.3 min |
-| 04-dsp-stdlib-reference-plugin | 1 of 4 | ~10 min | 10 min |
+| 04-dsp-stdlib-reference-plugin | 2 of 4 | ~30 min | 15 min |
 
 **Recent Trend:**
 - Last 5 plans: 9 min
@@ -94,6 +94,13 @@ Recent decisions affecting current work:
 - [04-01]: gain_call parser matches any SnakeIdent+(float) structurally; type checker (Plan 04-02) validates ident is "gain"
 - [04-01]: Params/Process TopLevelItem variants pass through type checker without validation — Phase 4 type checker is Plan 04-02
 - [04-01]: DotDot token `..` added (not two Dot tokens) — simpler range parser, no ambiguity with channel access `.`
+- [04-02]: E0400-E0405 reserved keyword scan removed — param/filter/delay/osc/env/route are now active Phase 4 keywords; only Token::Import (E0406) remains reserved
+- [04-02]: TypedAst extended with params: Vec<ParamDecl> and process: Option<ProcessBlock> — backward compat via empty vec and None for existing .sqns files
+- [04-02]: validate_param_decls() checks E0311 (inverted range) before E0310 (default out of range) — avoids misleading errors on malformed ranges
+- [04-02]: IrParamDecl.unit re-uses sequins_parser::ParamUnit directly — sequins-ir adds sequins-parser as direct dep; avoids type duplication/drift
+- [04-02]: lower() two-case dispatch: process block present → lower_with_process(); absent → lower_gain_only() (clean separation of backward compat)
+- [04-02]: let bindings in process blocks = HashMap<String, NodeIndex> alias — no new SFG node added; purely a name handle for an existing node index
+- [04-02]: Synthetic placeholder GainNode in process-block graphs satisfies SfgGraph.gain_idx — real codegen extension for process blocks in 04-03
 
 ### Pending Todos
 
@@ -108,5 +115,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 04-01-PLAN.md — Phase 4 lexer/parser (Arrow, params, process, DSP nodes, 45 tests pass)
-Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-02-PLAN.md
+Stopped at: Completed 04-02-PLAN.md — type checker + IR extension (E0400-E0405 removed, SfgNode DSP variants, lower() process blocks, 117 workspace tests pass)
+Resume file: .planning/phases/04-dsp-stdlib-reference-plugin/04-03-PLAN.md
