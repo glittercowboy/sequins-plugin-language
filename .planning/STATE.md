@@ -10,28 +10,28 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 1 of 4 (Compiler Frontend)
-Plan: 1 of 4 in current phase
+Plan: 2 of 4 in current phase
 Status: In progress
-Last activity: 2026-02-17 — Plan 01-01 complete (workspace scaffold + diagnostics)
+Last activity: 2026-02-17 — Plan 01-02 complete (sequins-lexer with logos + chumsky bridge)
 
-Progress: [█░░░░░░░░░] 6%
+Progress: [██░░░░░░░░] 12%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 1
+- Total plans completed: 2
 - Average duration: 3 min
-- Total execution time: ~0.05 hours
+- Total execution time: ~0.1 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 01-compiler-frontend | 1 | 3 min | 3 min |
+| 01-compiler-frontend | 2 | 6 min | 3 min |
 
 **Recent Trend:**
 - Last 5 plans: 3 min
-- Trend: baseline
+- Trend: consistent
 
 *Updated after each plan completion*
 
@@ -50,6 +50,9 @@ Recent decisions affecting current work:
 - [01-01]: Error code scheme: E0001-E0099 lexer, E0100-E0299 parser, E0300-E0399 type checker, E0400-E0449 reserved-not-yet
 - [01-01]: render_json wraps diagnostics in DiagnosticsOutput{diagnostics, error_count} — always valid JSON
 - [01-01]: CI runs on macos-latest + ubuntu-latest — primary target is macOS, Linux catches platform-specific bugs
+- [01-02]: lex() returns impl ValueInput not a named TokenStream type alias — Stream::from_iter().map() returns MappedInput, not Stream; impl trait avoids the mismatch and matches chumsky parser bounds directly
+- [01-02]: Line comment skip uses #[logos(skip(r"//[^\n]*", allow_greedy = true))] — logos 0.16 requires allow_greedy for [^\n]* patterns; the tuple form of #[logos(skip)] enables this flag
+- [01-02]: lex_vec() separate from lex() — snapshot tests need Vec<(Token, SimpleSpan)>, production parsers need impl ValueInput; two clear-intent functions
 
 ### Pending Todos
 
@@ -64,5 +67,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 01-01-PLAN.md — workspace scaffold + diagnostics infrastructure
-Resume file: .planning/phases/01-compiler-frontend/01-02-PLAN.md
+Stopped at: Completed 01-02-PLAN.md — sequins-lexer with logos Token enum and chumsky bridge
+Resume file: .planning/phases/01-compiler-frontend/01-03-PLAN.md
