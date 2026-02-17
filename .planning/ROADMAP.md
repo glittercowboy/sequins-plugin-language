@@ -12,8 +12,8 @@ Sequins is built in four phases that follow the compiler pipeline's natural depe
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Compiler Frontend** - Workspace setup, lexer, parser, AST, type checker, and rich error infrastructure
-- [ ] **Phase 2: Codegen + Shippable Slice** - Code generation, CLI build command, and a gain plugin that loads in Logic Pro
+- [x] **Phase 1: Compiler Frontend** - Workspace setup, lexer, parser, AST, type checker, and rich error infrastructure
+- [x] **Phase 2: Codegen + Shippable Slice** - Code generation, CLI build command, and a gain plugin that loads in Logic Pro
 - [ ] **Phase 3: Signal Flow Graph + DSP Simulation** - SFG IR, topological scheduler, and `sequins test` CLI command
 - [ ] **Phase 4: DSP Stdlib + Reference Plugin** - All DSP primitives, complete parameter system, signal routing, and one reference plugin
 
@@ -32,10 +32,10 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans**: 4 plans
 
 Plans:
-- [ ] 01-01-PLAN.md — Cargo workspace scaffolding + diagnostics infrastructure (DiagnosticBag, ariadne rendering, JSON output, CI)
-- [ ] 01-02-PLAN.md — Lexer (logos) — tokenizes all Phase 1 syntax with newline-as-token semantics and logos→chumsky bridge [TDD]
-- [ ] 01-03-PLAN.md — Parser (chumsky) — plugin block, I/O declaration, sample_rate; AST with AudioContext markers; error recovery [TDD]
-- [ ] 01-04-PLAN.md — Type checker — validates constructs, resolves AudioContext, enforces PascalCase + canonical form, reserved keyword "not yet" errors [TDD]
+- [x] 01-01-PLAN.md — Cargo workspace scaffolding + diagnostics infrastructure (DiagnosticBag, ariadne rendering, JSON output, CI)
+- [x] 01-02-PLAN.md — Lexer (logos) — tokenizes all Phase 1 syntax with newline-as-token semantics and logos→chumsky bridge [TDD]
+- [x] 01-03-PLAN.md — Parser (chumsky) — plugin block, I/O declaration, sample_rate; AST with AudioContext markers; error recovery [TDD]
+- [x] 01-04-PLAN.md — Type checker — validates constructs, resolves AudioContext, enforces PascalCase + canonical form, reserved keyword "not yet" errors [TDD]
 
 ### Phase 2: Codegen + Shippable Slice
 **Goal**: A minimal Sequins file compiles to a VST3 bundle that loads in Logic Pro and processes audio
@@ -51,10 +51,10 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
-- [ ] 02-01-PLAN.md — sequins-ir SFG stub: lower TypedAst to SfgGraph (gain→output path) [TDD]
-- [ ] 02-02-PLAN.md — sequins-codegen: emit formatted nih-plug Rust from SfgGraph with auto-bypass, parameter serialization [TDD]
-- [ ] 02-03-PLAN.md — sequins-cli: `sequins build` + `sequins install` commands, end-to-end pipeline
-- [ ] 02-04-PLAN.md — VST3 validation: pluginval CI, Logic Pro verification (checkpoint)
+- [x] 02-01-PLAN.md — sequins-ir SFG stub: lower TypedAst to SfgGraph (gain→output path) [TDD]
+- [x] 02-02-PLAN.md — sequins-codegen: emit formatted nih-plug Rust from SfgGraph with auto-bypass, parameter serialization [TDD]
+- [x] 02-03-PLAN.md — sequins-cli: `sequins build` + `sequins install` commands, end-to-end pipeline
+- [x] 02-04-PLAN.md — VST3 validation: pluginval CI, Logic Pro verification (checkpoint)
 
 ### Phase 3: Signal Flow Graph + DSP Simulation
 **Goal**: The SFG IR is complete and `sequins test` lets AI validate DSP math in milliseconds without a DAW or cargo build
@@ -68,7 +68,7 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 03-01-PLAN.md — petgraph-backed SFG with topological scheduling, cycle detection, fnv class ID [TDD]
+- [x] 03-01-PLAN.md — petgraph-backed SFG with topological scheduling, cycle detection, fnv class ID [TDD]
 - [ ] 03-02-PLAN.md — sequins-sim crate: fundsp DSP interpreter, signals, assertions, test runner [TDD]
 - [ ] 03-03-PLAN.md — test block parser + `sequins test` CLI command, end-to-end validation
 
@@ -97,7 +97,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Compiler Frontend | 0/4 | Not started | - |
-| 2. Codegen + Shippable Slice | 0/4 | Not started | - |
-| 3. Signal Flow Graph + DSP Simulation | 0/3 | Not started | - |
+| 1. Compiler Frontend | 4/4 | Complete | 2026-02-17 |
+| 2. Codegen + Shippable Slice | 4/4 | Complete | 2026-02-17 |
+| 3. Signal Flow Graph + DSP Simulation | 1/3 | In progress | - |
 | 4. DSP Stdlib + Reference Plugin | 0/4 | Not started | - |
