@@ -9,19 +9,19 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 
 ## Current Position
 
-Phase: 3 of 4 (Signal Flow Graph + DSP Simulation)
-Plan: 2 of 3 in current phase — IN PROGRESS
-Status: Phase 03 plan 02 complete — fundsp-backed sequins-sim DSP interpreter with assertions, runner, output
-Last activity: 2026-02-17 — Plan 03-02 complete (sequins-sim crate: SfgInterpreter, assertions, TestRunner, render_text/json)
+Phase: 3 of 4 (Signal Flow Graph + DSP Simulation) — COMPLETE
+Plan: 3 of 3 in current phase — COMPLETE
+Status: Phase 03 complete — test block grammar, sequins test CLI, end-to-end DSP validation
+Last activity: 2026-02-17 — Plan 03-03 complete (test blocks parsed, sequins test CLI, 3/3 tests pass)
 
-Progress: [████████████░░] 70%
+Progress: [██████████████] 80%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 10
-- Average duration: 6.2 min
-- Total execution time: ~0.92 hours
+- Total plans completed: 11
+- Average duration: 6.7 min
+- Total execution time: ~1.25 hours
 
 **By Phase:**
 
@@ -29,7 +29,7 @@ Progress: [████████████░░] 70%
 |-------|-------|-------|----------|
 | 01-compiler-frontend | 4 | 20 min | 5 min |
 | 02-codegen-shippable-slice | 4 | 27 min | 6.8 min |
-| 03-signal-flow-graph-dsp-simulation | 2 of 3 | 20 min | 10 min |
+| 03-signal-flow-graph-dsp-simulation | 3 of 3 | ~34 min | 11.3 min |
 
 **Recent Trend:**
 - Last 5 plans: 8 min
@@ -85,6 +85,9 @@ Recent decisions affecting current work:
 - [03-02]: schedule_nodes() added to SfgGraph public API — schedule() returns Vec<NodeIndex> (petgraph internal); external crates need SfgNode data in topological order
 - [03-02]: output_matches_reference compares up to reference.len() samples — reference is a partial spec; longer output with matching prefix passes
 - [03-02]: fundsp features=["std"] required — default-features=false removes std which resample.rs needs for Vec/vec!; files/fft still excluded
+- [Phase 03]: Ast changed from enum Ast::Plugin to struct Ast { items: Vec<TopLevelItem> } — enables test blocks alongside plugin at top level
+- [Phase 03]: Token::Test no longer reserved (E0407 removed) — test blocks active in Phase 3
+- [Phase 03]: TypedAst.tests: Vec<TestDecl> passes test blocks to CLI without type-checking — sequins-sim validates assertion correctness
 
 ### Pending Todos
 
@@ -99,5 +102,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 03-02-PLAN.md — sequins-sim DSP interpreter with fundsp, assertions, runner, output
-Resume file: .planning/phases/03-signal-flow-graph-dsp-simulation/03-03-PLAN.md
+Stopped at: Completed 03-03-PLAN.md — test block grammar + sequins test CLI (Phase 3 complete)
+Resume file: .planning/phases/04-*/04-01-PLAN.md (Phase 4: param syntax + advanced DSP)
