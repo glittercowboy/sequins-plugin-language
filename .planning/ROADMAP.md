@@ -65,12 +65,12 @@ Plans:
   2. The SFG correctly schedules nodes via topological sort — cycles in the signal graph are detected and reported as compiler errors
   3. The simulation backend (fundsp) validates the gain primitive against a known-correct reference output (impulse response matches expected values)
   4. The SFG is usable by both the existing codegen backend and the simulation backend — no duplication of graph traversal logic
-**Plans**: TBD
+**Plans**: 3 plans
 
 Plans:
-- [ ] 03-01: Full sequins-ir crate — petgraph-backed SFG, node types (Gain, Output, RawDsp), topological scheduler, cycle detection
-- [ ] 03-02: sequins-sim crate — fundsp DSP interpreter, test buffer infrastructure, reference output validation
-- [ ] 03-03: `sequins test` CLI command — assertion DSL (signal non-zero, no denormals, output matches reference)
+- [ ] 03-01-PLAN.md — petgraph-backed SFG with topological scheduling, cycle detection, fnv class ID [TDD]
+- [ ] 03-02-PLAN.md — sequins-sim crate: fundsp DSP interpreter, signals, assertions, test runner [TDD]
+- [ ] 03-03-PLAN.md — test block parser + `sequins test` CLI command, end-to-end validation
 
 ### Phase 4: DSP Stdlib + Reference Plugin
 **Goal**: The v1 DSL surface is complete — all standard DSP primitives, full parameter syntax, and signal routing — and one reference plugin built in Sequins proves the language
