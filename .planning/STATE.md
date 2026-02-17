@@ -5,14 +5,13 @@
 See: .planning/PROJECT.md (updated 2026-02-17)
 
 **Core value:** A music producer with no coding knowledge can direct Claude to build a professional, sellable audio plugin using Sequins — and the result is correct, performant, and production-ready on the first try.
-**Current focus:** Phase 5 COMPLETE — Sequins v1.0 fully verified. All audit gaps closed.
+**Current focus:** v1.0 milestone shipped — planning next milestone
 
 ## Current Position
 
-Phase: 5 of 5 (Verification + Documentation Cleanup) — COMPLETE
-Plan: 1 of 1 in current phase — COMPLETE
-Status: Phase 05 complete — all 5 v1.0 audit gaps closed. Phase 2 VERIFICATION.md written, osc_adsr.sqns codegen fixture proven, release binary rebuilt. Sequins v1.0 fully verified.
-Last activity: 2026-02-17 — Plan 05-01 complete (all audit gaps closed; v1.0 milestone complete)
+Milestone: v1.0 Sequins — SHIPPED 2026-02-17
+Status: Milestone complete. All 5 phases, 16 plans, 20/20 requirements delivered.
+Last activity: 2026-02-17 — v1.0 milestone archived
 
 Progress: [████████████████████] 100%
 
@@ -126,5 +125,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 05-01-PLAN.md — all phases done, v1.0 milestone fully verified
-Resume file: N/A — project complete (v1.0)
+Stopped at: v1.0 milestone archived
+Resume file: N/A — milestone complete, use /gsd:new-milestone for next
