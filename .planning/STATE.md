@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 9 — DSP Primitives, raw_dsp, RT-Safety, AU, Latency
-Plan: 2 of 4 complete (09-01 + 09-02 done, 09-03 next)
-Status: Plan 09-02 complete (FMT-02 AUv2 pipeline) — awaiting Logic Pro checkpoint, then 09-03
-Last activity: 2026-02-18 — 09-02 complete (AUv2 build pipeline, auval SUCCEEDED)
+Plan: 3 of 4 complete (09-01 + 09-02 + 09-03 done, 09-04 next)
+Status: Plan 09-03 complete (DSP-07/08/09/10) — envelope follower, allpass, waveshaper, COMP-01 activated
+Last activity: 2026-02-18 — 09-03 complete (3 DSP primitives + COMP-01 waveshaper)
 
 **Progress bar:** Phase 8 of 10 (Phases 1-8 complete, Phases 9-10 pending)
 
@@ -48,6 +48,7 @@ Last activity: 2026-02-18 — 09-02 complete (AUv2 build pipeline, auval SUCCEED
 | Phase 08-feedback-mechanism P02 | 35 | 2 tasks | 12 files |
 | Phase 08-feedback-mechanism P03 | 6 | 2 tasks | 10 files |
 | Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P02 | 10 | 2 tasks | 9 files |
+| Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P03 | 8 | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -178,5 +179,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 09-01-PLAN.md (TOOL-07 latency + DSP-06 LFO — codegen, sim, validate all implemented)
-Resume file: .planning/phases/09-*/09-02-PLAN.md (AUv2 next)
+Stopped at: Completed 09-03-PLAN.md (DSP-07/08/09/10 — envelope follower, allpass, waveshaper, COMP-01)
+Resume file: .planning/phases/09-*/09-04-PLAN.md (noise generator + raw_dsp + RT-safety next)
