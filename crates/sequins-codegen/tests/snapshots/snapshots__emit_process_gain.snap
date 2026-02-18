@@ -6,18 +6,15 @@ for channel_samples in buffer.iter_samples() {
     let mut ch_iter = channel_samples.into_iter();
     let out_l = ch_iter.next().unwrap();
     let out_r = ch_iter.next().unwrap();
-    #[allow(unused_assignments)]
-    let mut signal_l = 0.0f32;
-    #[allow(unused_assignments)]
-    let mut signal_r = 0.0f32;
     // GENERATED: read stereo input from buffer
-    signal_l = *out_l;
-    signal_r = *out_r;
+    let n0_out_l = *out_l;
+    let n0_out_r = *out_r;
     // GENERATED: gain from parameter '1'
     let 1_val = self.params.1.smoothed.next();
-    signal_l *= 1_val;
-    signal_r *= 1_val;
+    let n1_out_l = n0_out_l * 1_val;
+    let n1_out_r = n0_out_r * 1_val;
     // GENERATED: write processed stereo signal back to buffer
-    *out_l = signal_l;
-    *out_r = signal_r;
+    // NOTE: single signal path assumed -- Phase 7 generalizes this
+    *out_l = n1_out_l;
+    *out_r = n1_out_r;
 }

@@ -327,7 +327,7 @@ fn test_emit_params_linear() {
 ///
 /// Gain process body must:
 /// - Read smoothed param value
-/// - Apply to signal_l and signal_r
+/// - Apply to named-bus variables (n{pos}_out_l / n{pos}_out_r)
 /// - Use the correct param name
 #[test]
 fn test_emit_process_gain() {
@@ -341,12 +341,12 @@ fn test_emit_process_gain() {
         "gain process must read smoothed param, got:\n{output}"
     );
     assert!(
-        output.contains("signal_l"),
-        "gain process must operate on signal_l, got:\n{output}"
+        output.contains("_out_l"),
+        "gain process must use named-bus _out_l variable, got:\n{output}"
     );
     assert!(
-        output.contains("signal_r"),
-        "gain process must operate on signal_r, got:\n{output}"
+        output.contains("_out_r"),
+        "gain process must use named-bus _out_r variable, got:\n{output}"
     );
     assert!(
         !output.contains("Mutex"),
@@ -358,8 +358,9 @@ fn test_emit_process_gain() {
 ///
 /// Filter process body must:
 /// - Emit RBJ Audio EQ Cookbook biquad coefficient calculation
-/// - Apply independently to both L and R channels (stereo)
+/// - Apply independently to both L and R channels via named-bus variables
 /// - Use smoothed param for cutoff frequency
+/// - Use position-indexed state fields (n{pos}_biquad_*) for stereo state
 #[test]
 fn test_emit_process_filter() {
     let graph = make_filter_process_graph();
@@ -372,8 +373,8 @@ fn test_emit_process_filter() {
         "filter process must emit biquad coefficients, got:\n{output}"
     );
     assert!(
-        output.contains("signal_l") && output.contains("signal_r"),
-        "filter process must apply to both channels, got:\n{output}"
+        output.contains("_out_l") && output.contains("_out_r"),
+        "filter process must use named-bus _out_l/_out_r variables for both channels, got:\n{output}"
     );
     assert!(
         !output.contains("Mutex"),

@@ -178,10 +178,12 @@ pub fn emit_plugin(graph: &SfgGraph) -> String {
 /// - Plugin impl with initialize() for sample_rate capture and process body from SFG schedule
 ///
 /// # DSP state fields (auto-added based on SFG nodes present)
-/// - Delay: delay_buf_l, delay_buf_r (Vec<f32>), delay_pos (usize)
-/// - Filter: biquad_x1_l/r, biquad_x2_l/r, biquad_y1_l/r, biquad_y2_l/r (f32)
-/// - Oscillator: osc_phase (f32)
-/// - Envelope: env_gate (bool) + run_adsr helper method
+/// State fields are position-indexed: n{pos}_ prefix where pos is the node's schedule position.
+/// This allows multiple instances of the same node type (e.g., two filters) without collision.
+/// - Delay: n{pos}_delay_buf_l, n{pos}_delay_buf_r (Vec<f32>), n{pos}_delay_pos (usize)
+/// - Filter: n{pos}_biquad_x1_l/r, ..., n{pos}_biquad_y2_l/r (f32)
+/// - Oscillator: n{pos}_osc_phase (f32)
+/// - Envelope: n{pos}_env_gate (bool) + run_adsr helper method
 /// - Always: sample_rate (f32, initialized to 44100.0, updated in initialize())
 fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     let name = graph.plugin_name();
@@ -190,83 +192,87 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     let class_id_bytes = plugin_class_id(name);
     let class_id = class_id_literal(&class_id_bytes);
 
-    // Inspect schedule to determine which state fields are needed
-    let nodes = graph.schedule_connected_nodes();
-    let has_delay = nodes.iter().any(|n| matches!(n, SfgNode::Delay(_)));
-    let has_filter = nodes.iter().any(|n| matches!(n, SfgNode::Filter(_)));
-    let has_osc = nodes.iter().any(|n| matches!(n, SfgNode::Oscillator(_)));
-    let has_env = nodes.iter().any(|n| matches!(n, SfgNode::Envelope(_)));
+    // Use schedule_connected_nodes_indexed() to get (pos, node) pairs for state field generation.
+    // This gives each node a unique position prefix, enabling multiple instances of the same type.
+    let indexed_nodes = graph.schedule_connected_nodes_indexed();
 
-    // Build struct fields for DSP state
+    // Check for envelope nodes to decide whether to emit the run_adsr helper method.
+    let has_env = indexed_nodes.iter().any(|(_, n)| matches!(n, SfgNode::Envelope(_)));
+
+    // Build struct fields for DSP state — each stateful node gets position-indexed fields.
+    // Position prefix n{pos}_ prevents collision when the same node type appears multiple times.
     let mut state_fields = String::new();
     state_fields.push_str("    // GENERATED: sample rate — set in initialize(), used by delay/filter/osc\n");
     state_fields.push_str("    sample_rate: f32,\n");
-
-    if has_delay {
-        // Delay: max 2s at 192kHz = 384000 samples. We use 2048*96 = 196608 as safe max.
-        // Ring buffer sized at max delay at 192kHz; at runtime we only use delay_samples portion.
-        state_fields.push_str("    // GENERATED: delay ring buffers (stereo) — max 2s at 192kHz\n");
-        state_fields.push_str("    delay_buf_l: Vec<f32>,\n");
-        state_fields.push_str("    delay_buf_r: Vec<f32>,\n");
-        state_fields.push_str("    delay_pos: usize,\n");
-    }
-
-    if has_filter {
-        state_fields.push_str("    // GENERATED: biquad filter state — x1/x2/y1/y2 per channel (RBJ Audio EQ Cookbook)\n");
-        state_fields.push_str("    biquad_x1_l: f32,\n");
-        state_fields.push_str("    biquad_x2_l: f32,\n");
-        state_fields.push_str("    biquad_y1_l: f32,\n");
-        state_fields.push_str("    biquad_y2_l: f32,\n");
-        state_fields.push_str("    biquad_x1_r: f32,\n");
-        state_fields.push_str("    biquad_x2_r: f32,\n");
-        state_fields.push_str("    biquad_y1_r: f32,\n");
-        state_fields.push_str("    biquad_y2_r: f32,\n");
-    }
-
-    if has_osc {
-        state_fields.push_str("    // GENERATED: oscillator phase accumulator (0.0..1.0)\n");
-        state_fields.push_str("    osc_phase: f32,\n");
-    }
-
-    if has_env {
-        state_fields.push_str("    // GENERATED: ADSR envelope gate and state\n");
-        state_fields.push_str("    env_gate: bool,\n");
-        state_fields.push_str("    env_level: f32,\n");
-        state_fields.push_str("    env_state: u8,\n");
-        state_fields.push_str("    env_release_level: f32,\n");
-    }
 
     // Build Default impl fields for DSP state
     let mut state_defaults = String::new();
     state_defaults.push_str("            sample_rate: 44100.0,\n");
 
-    if has_delay {
-        // Pre-allocate max delay buffer: 2s at 192kHz = 384001 samples
-        state_defaults.push_str("            delay_buf_l: vec![0.0f32; 384001],\n");
-        state_defaults.push_str("            delay_buf_r: vec![0.0f32; 384001],\n");
-        state_defaults.push_str("            delay_pos: 0,\n");
-    }
-
-    if has_filter {
-        state_defaults.push_str("            biquad_x1_l: 0.0,\n");
-        state_defaults.push_str("            biquad_x2_l: 0.0,\n");
-        state_defaults.push_str("            biquad_y1_l: 0.0,\n");
-        state_defaults.push_str("            biquad_y2_l: 0.0,\n");
-        state_defaults.push_str("            biquad_x1_r: 0.0,\n");
-        state_defaults.push_str("            biquad_x2_r: 0.0,\n");
-        state_defaults.push_str("            biquad_y1_r: 0.0,\n");
-        state_defaults.push_str("            biquad_y2_r: 0.0,\n");
-    }
-
-    if has_osc {
-        state_defaults.push_str("            osc_phase: 0.0,\n");
-    }
-
-    if has_env {
-        state_defaults.push_str("            env_gate: false,\n");
-        state_defaults.push_str("            env_level: 0.0,\n");
-        state_defaults.push_str("            env_state: 0,\n");
-        state_defaults.push_str("            env_release_level: 0.0,\n");
+    for (pos, node) in &indexed_nodes {
+        match node {
+            SfgNode::Delay(_) => {
+                // Delay: max 2s at 192kHz = 384000 samples. We use 2048*96 = 196608 as safe max.
+                // Ring buffer sized at max delay at 192kHz; at runtime we only use delay_samples portion.
+                state_fields.push_str(&format!(
+                    "    // GENERATED: delay ring buffers (stereo) for node n{pos} — max 2s at 192kHz\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_delay_buf_l: Vec<f32>,\n"));
+                state_fields.push_str(&format!("    n{pos}_delay_buf_r: Vec<f32>,\n"));
+                state_fields.push_str(&format!("    n{pos}_delay_pos: usize,\n"));
+                // Pre-allocate max delay buffer: 2s at 192kHz = 384001 samples
+                state_defaults.push_str(&format!(
+                    "            n{pos}_delay_buf_l: vec![0.0f32; 384001],\n"
+                ));
+                state_defaults
+                    .push_str(&format!("            n{pos}_delay_buf_r: vec![0.0f32; 384001],\n"));
+                state_defaults.push_str(&format!("            n{pos}_delay_pos: 0,\n"));
+            }
+            SfgNode::Filter(_) => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: biquad filter state for node n{pos} — x1/x2/y1/y2 per channel (RBJ Audio EQ Cookbook)\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_biquad_x1_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_biquad_x2_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_biquad_y1_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_biquad_y2_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_biquad_x1_r: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_biquad_x2_r: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_biquad_y1_r: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_biquad_y2_r: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_x1_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_x2_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_y1_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_y2_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_x1_r: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_x2_r: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_y1_r: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_biquad_y2_r: 0.0,\n"));
+            }
+            SfgNode::Oscillator(_) => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: oscillator phase accumulator for node n{pos} (0.0..1.0)\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_osc_phase: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_osc_phase: 0.0,\n"));
+            }
+            SfgNode::Envelope(_) => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: ADSR envelope gate and state for node n{pos}\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_env_gate: bool,\n"));
+                state_fields.push_str(&format!("    n{pos}_env_level: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_env_state: u8,\n"));
+                state_fields.push_str(&format!("    n{pos}_env_release_level: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_env_gate: false,\n"));
+                state_defaults.push_str(&format!("            n{pos}_env_level: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_env_state: 0,\n"));
+                state_defaults
+                    .push_str(&format!("            n{pos}_env_release_level: 0.0,\n"));
+            }
+            // Input, Output, Gain — no persistent state fields
+            _ => {}
+        }
     }
 
     // Use the split struct/default functions so the plugin template stays clean
@@ -274,47 +280,55 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     let params_default = emit_params_default(name, &graph.param_decls, source_file);
     let process_body = emit_process_from_sfg(graph);
 
-    // ADSR helper method — only emitted when envelope node is present
+    // ADSR helper method — only emitted when envelope node is present.
+    // Uses position-indexed state fields passed by mutable reference.
+    // The helper is a free function on the plugin impl (not using self state directly)
+    // to allow multiple envelope instances with different position indices.
+    // Note: The generated call site passes indexed fields (n{pos}_env_state, etc.) by &mut.
     let adsr_impl = if has_env {
         formatdoc! {r#"
             impl {name} {{
                 /// Run one sample of the ADSR envelope state machine.
                 ///
+                /// Takes mutable references to position-indexed state fields so the same
+                /// helper works for any envelope node position (n0_env_state, n1_env_state, ...).
+                ///
                 /// gate > 0.5: trigger attack if in idle/release. gate <= 0.5: trigger release.
                 /// Returns the current envelope level (0.0..1.0).
                 ///
                 /// State codes: 0=idle, 1=attack, 2=decay, 3=sustain, 4=release
-                fn run_adsr(&mut self, gate: f32, attack_s: f32, decay_s: f32, sustain: f32, release_s: f32, sample_rate: f32) -> f32 {{
+                #[allow(clippy::too_many_arguments)]
+                fn run_adsr(gate: f32, attack_s: f32, decay_s: f32, sustain: f32, release_s: f32, sample_rate: f32, env_state: &mut u8, env_level: &mut f32, env_release_level: &mut f32) -> f32 {{
                     let dt = 1.0 / sample_rate;
                     if gate > 0.5 {{
-                        if self.env_state == 0 || self.env_state == 4 {{
-                            self.env_state = 1; // begin attack
+                        if *env_state == 0 || *env_state == 4 {{
+                            *env_state = 1; // begin attack
                         }}
                     }} else {{
-                        if self.env_state != 0 && self.env_state != 4 {{
-                            self.env_release_level = self.env_level;
-                            self.env_state = 4; // begin release
+                        if *env_state != 0 && *env_state != 4 {{
+                            *env_release_level = *env_level;
+                            *env_state = 4; // begin release
                         }}
                     }}
-                    match self.env_state {{
+                    match *env_state {{
                         1 => {{ // attack
-                            self.env_level += dt / attack_s.max(1e-6);
-                            if self.env_level >= 1.0 {{ self.env_level = 1.0; self.env_state = 2; }}
+                            *env_level += dt / attack_s.max(1e-6);
+                            if *env_level >= 1.0 {{ *env_level = 1.0; *env_state = 2; }}
                         }}
                         2 => {{ // decay
-                            self.env_level -= dt / decay_s.max(1e-6);
-                            if self.env_level <= sustain {{ self.env_level = sustain; self.env_state = 3; }}
+                            *env_level -= dt / decay_s.max(1e-6);
+                            if *env_level <= sustain {{ *env_level = sustain; *env_state = 3; }}
                         }}
                         3 => {{ // sustain
-                            self.env_level = sustain;
+                            *env_level = sustain;
                         }}
                         4 => {{ // release
-                            self.env_level -= self.env_release_level * dt / release_s.max(1e-6);
-                            if self.env_level <= 0.0 {{ self.env_level = 0.0; self.env_state = 0; }}
+                            *env_level -= *env_release_level * dt / release_s.max(1e-6);
+                            if *env_level <= 0.0 {{ *env_level = 0.0; *env_state = 0; }}
                         }}
-                        _ => {{ self.env_level = 0.0; }} // idle
+                        _ => {{ *env_level = 0.0; }} // idle
                     }}
-                    self.env_level
+                    *env_level
                 }}
             }}
         "#, name = name}
@@ -602,53 +616,56 @@ fn emit_float_param_construction(p: &IrParamDecl, source_file: &str) -> String {
 
 /// Emit the process function body for Phase 4 SFG-driven DSP.
 ///
-/// Walks graph.schedule_nodes() in topological order and emits per-node code:
-/// - Input: reads from buffer into signal_l/signal_r
-/// - Gain: applies smoothed gain parameter
-/// - Filter: biquad coefficients (RBJ Audio EQ Cookbook) computed per-sample
-/// - Delay: ring buffer with feedback capped at 0.99
-/// - Oscillator: phase accumulator
-/// - Envelope: ADSR state machine
-/// - Output: writes signal_l/signal_r back to buffer
+/// Walks graph.schedule_connected_nodes_indexed() in topological order and emits per-node code.
+/// Each node at position `pos` reads from predecessor's named bus (n{pos-1}_out_l/r) and
+/// writes to its own named bus (n{pos}_out_l/r). This replaces the single signal_l/signal_r
+/// bus and allows multiple instances of the same node type without variable name collision.
+///
+/// Named bus pattern:
+/// - Input (pos=0): `let n0_out_l = *out_l; let n0_out_r = *out_r;` (immutable)
+/// - DSP nodes (pos=N): read n{N-1}_out_l, write `let n{N}_out_l = ...;`
+/// - Output (pos=last): `*out_l = n{last-1}_out_l;` (predecessor's output)
+///
+/// State field references use position-indexed names (n{pos}_biquad_x1_l, etc.) to match
+/// the struct fields emitted by emit_plugin_phase4(). This ensures no collision when the
+/// same node type (e.g., two filters) appears in one process block.
+///
+/// # Linear path assumption
+/// In Phase 6 (single linear path only), the predecessor of node at position pos is always
+/// at pos-1. Phase 7 will generalize this for parallel routing.
 pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
-    // Use schedule_connected_nodes() to skip synthetic placeholder nodes
-    // (e.g., the implicit gain node added by lower_with_process for backward-compat
-    // that has no edges and is not part of the user's process block).
-    let nodes = graph.schedule_connected_nodes();
+    // Use schedule_connected_nodes_indexed() to get (pos, node) pairs.
+    // This skips synthetic placeholder nodes (unconnected gain nodes from lower_with_process).
+    let indexed_nodes = graph.schedule_connected_nodes_indexed();
+    let node_count = indexed_nodes.len();
     let mut body_lines: Vec<String> = Vec::new();
 
     // Always wrap in per-sample buffer iteration.
     //
     // In-place stereo processing pattern (nih-plug):
     //   1. Get mutable references to L and R channel samples via into_iter()
-    //   2. Read input values from those refs
-    //   3. Process signal_l / signal_r through DSP chain
-    //   4. Write processed values back through the same mutable refs (Output node)
+    //   2. Input node reads from buffer refs into n0_out_l/r (immutable let bindings)
+    //   3. Each DSP node reads n{pos-1}_out_l/r and writes n{pos}_out_l/r
+    //   4. Output node writes the predecessor's output back to the buffer refs
     //
-    // We obtain out_l/out_r at the top (Input node), hold them across the DSP chain,
-    // then write back (Output node). The refs are valid for the lifetime of the
-    // channel_samples borrow (one per buffer iteration).
-    // signal_l and signal_r are initialized when the Input node is processed.
-    // We declare them before the match so all branches can use them.
-    // The #[allow(unused_assignments)] suppresses the "initial 0.0 never read" warning —
-    // the Input node always overwrites these before any DSP node reads them.
+    // Named buses replace the single signal_l/signal_r to support multiple instances
+    // of the same node type (e.g., two biquad filters) in one process block.
     body_lines.push("for channel_samples in buffer.iter_samples() {".to_string());
     body_lines.push("    let mut ch_iter = channel_samples.into_iter();".to_string());
     body_lines.push("    let out_l = ch_iter.next().unwrap();".to_string());
     body_lines.push("    let out_r = ch_iter.next().unwrap();".to_string());
-    body_lines.push("    #[allow(unused_assignments)]".to_string());
-    body_lines.push("    let mut signal_l = 0.0f32;".to_string());
-    body_lines.push("    #[allow(unused_assignments)]".to_string());
-    body_lines.push("    let mut signal_r = 0.0f32;".to_string());
 
-    for node in &nodes {
+    for (pos, node) in &indexed_nodes {
+        let pos = *pos;
         match node {
             SfgNode::Input { .. } => {
+                // Input node (pos=0): capture buffer values into named buses.
+                // Immutable let — input just captures, does not modify.
                 body_lines.push(
                     "    // GENERATED: read stereo input from buffer".to_string(),
                 );
-                body_lines.push("    signal_l = *out_l;".to_string());
-                body_lines.push("    signal_r = *out_r;".to_string());
+                body_lines.push(format!("    let n{pos}_out_l = *out_l;"));
+                body_lines.push(format!("    let n{pos}_out_r = *out_r;"));
             }
             SfgNode::Gain(g) => {
                 let param = &g.param_name;
@@ -658,11 +675,20 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push(format!(
                     "    let {param}_val = self.params.{param}.smoothed.next();"
                 ));
-                body_lines.push(format!("    signal_l *= {param}_val;"));
-                body_lines.push(format!("    signal_r *= {param}_val;"));
+                if pos == 0 {
+                    // Gain at pos=0: no predecessor — read directly from buffer refs.
+                    // This occurs in lower_gain_only() graphs (params block, no process block).
+                    body_lines.push(format!("    let n{pos}_out_l = *out_l * {param}_val;"));
+                    body_lines.push(format!("    let n{pos}_out_r = *out_r * {param}_val;"));
+                } else {
+                    let pred = pos - 1;
+                    body_lines.push(format!("    let n{pos}_out_l = n{pred}_out_l * {param}_val;"));
+                    body_lines.push(format!("    let n{pos}_out_r = n{pred}_out_r * {param}_val;"));
+                }
             }
             SfgNode::Filter(f) => {
                 let freq_param = &f.freq_param;
+                let pred = pos - 1;
                 let q_expr = match (f.q_param.as_deref(), f.q_literal) {
                     (Some(qp), _) => format!("self.params.{qp}.smoothed.next()"),
                     (None, Some(ql)) => format!("{:.6}f32", ql),
@@ -675,7 +701,7 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                     FilterMode::Notch => "notch",
                 };
                 body_lines.push(format!(
-                    "    // GENERATED: {mode_comment} filter — RBJ biquad coefficients (Audio EQ Cookbook)"
+                    "    // GENERATED: {mode_comment} filter node n{pos} — RBJ biquad coefficients (Audio EQ Cookbook)"
                 ));
                 body_lines.push(format!(
                     "    let filter_freq = self.params.{freq_param}.smoothed.next();"
@@ -688,14 +714,15 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push("    let filter_cos = filter_omega.cos();".to_string());
                 body_lines.push("    let filter_alpha = filter_sin / (2.0 * filter_q);".to_string());
                 body_lines.push(emit_biquad_coefficients(f.mode.clone()));
-                body_lines.push(emit_biquad_apply("l"));
-                body_lines.push(emit_biquad_apply("r"));
+                body_lines.push(emit_biquad_apply_indexed("l", pos, pred));
+                body_lines.push(emit_biquad_apply_indexed("r", pos, pred));
             }
             SfgNode::Delay(d) => {
                 let time_param = &d.time_param;
                 let fb_param = &d.feedback_param;
+                let pred = pos - 1;
                 body_lines.push(format!(
-                    "    // GENERATED: delay line with feedback — time={time_param}, feedback={fb_param}"
+                    "    // GENERATED: delay node n{pos} with feedback — time={time_param}, feedback={fb_param}"
                 ));
                 body_lines.push(format!(
                     "    let delay_samples = (self.params.{time_param}.smoothed.next() / 1000.0 * sample_rate).round() as usize;"
@@ -703,42 +730,43 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push(format!(
                     "    let delay_feedback = self.params.{fb_param}.smoothed.next().min(0.99f32);"
                 ));
-                body_lines.push("    let delayed_l = self.delay_buf_l[self.delay_pos];".to_string());
-                body_lines.push("    let delayed_r = self.delay_buf_r[self.delay_pos];".to_string());
-                body_lines.push("    self.delay_buf_l[self.delay_pos] = signal_l + delayed_l * delay_feedback;".to_string());
-                body_lines.push("    self.delay_buf_r[self.delay_pos] = signal_r + delayed_r * delay_feedback;".to_string());
-                body_lines.push("    self.delay_pos = (self.delay_pos + 1) % delay_samples.max(1);".to_string());
-                body_lines.push("    signal_l = delayed_l;".to_string());
-                body_lines.push("    signal_r = delayed_r;".to_string());
+                body_lines.push(format!("    let delayed_l = self.n{pos}_delay_buf_l[self.n{pos}_delay_pos];"));
+                body_lines.push(format!("    let delayed_r = self.n{pos}_delay_buf_r[self.n{pos}_delay_pos];"));
+                body_lines.push(format!("    self.n{pos}_delay_buf_l[self.n{pos}_delay_pos] = n{pred}_out_l + delayed_l * delay_feedback;"));
+                body_lines.push(format!("    self.n{pos}_delay_buf_r[self.n{pos}_delay_pos] = n{pred}_out_r + delayed_r * delay_feedback;"));
+                body_lines.push(format!("    self.n{pos}_delay_pos = (self.n{pos}_delay_pos + 1) % delay_samples.max(1);"));
+                body_lines.push(format!("    let n{pos}_out_l = delayed_l;"));
+                body_lines.push(format!("    let n{pos}_out_r = delayed_r;"));
             }
             SfgNode::Oscillator(o) => {
                 let freq_param = &o.freq_param;
                 let wave_expr = match o.waveform {
-                    Waveform::Sine => "(self.osc_phase * 2.0 * std::f32::consts::PI).sin()",
-                    Waveform::Saw => "(self.osc_phase * 2.0 - 1.0)",
-                    Waveform::Square => "if self.osc_phase < 0.5 { 1.0f32 } else { -1.0f32 }",
-                    Waveform::Triangle => "(4.0 * (self.osc_phase - (self.osc_phase + 0.5).floor() + 0.5).abs() - 1.0)",
+                    Waveform::Sine => format!("(self.n{pos}_osc_phase * 2.0 * std::f32::consts::PI).sin()"),
+                    Waveform::Saw => format!("(self.n{pos}_osc_phase * 2.0 - 1.0)"),
+                    Waveform::Square => format!("if self.n{pos}_osc_phase < 0.5 {{ 1.0f32 }} else {{ -1.0f32 }}"),
+                    Waveform::Triangle => format!("(4.0 * (self.n{pos}_osc_phase - (self.n{pos}_osc_phase + 0.5).floor() + 0.5).abs() - 1.0)"),
                 };
                 body_lines.push(format!(
-                    "    // GENERATED: oscillator — {:?} waveform at {freq_param}",
+                    "    // GENERATED: oscillator node n{pos} — {:?} waveform at {freq_param}",
                     o.waveform
                 ));
                 body_lines.push(format!(
                     "    let osc_freq = self.params.{freq_param}.smoothed.next();"
                 ));
                 body_lines.push(format!("    let osc_out = {wave_expr};"));
-                body_lines.push("    self.osc_phase += osc_freq / sample_rate;".to_string());
-                body_lines.push("    self.osc_phase -= self.osc_phase.floor();".to_string());
-                body_lines.push("    signal_l = osc_out;".to_string());
-                body_lines.push("    signal_r = osc_out;".to_string());
+                body_lines.push(format!("    self.n{pos}_osc_phase += osc_freq / sample_rate;"));
+                body_lines.push(format!("    self.n{pos}_osc_phase -= self.n{pos}_osc_phase.floor();"));
+                body_lines.push(format!("    let n{pos}_out_l = osc_out;"));
+                body_lines.push(format!("    let n{pos}_out_r = osc_out;"));
             }
             SfgNode::Envelope(e) => {
                 let attack_p = &e.attack_param;
                 let decay_p = &e.decay_param;
                 let sustain_p = &e.sustain_param;
                 let release_p = &e.release_param;
+                let pred = pos - 1;
                 body_lines.push(format!(
-                    "    // GENERATED: ADSR envelope — attack={attack_p} decay={decay_p} sustain={sustain_p} release={release_p}"
+                    "    // GENERATED: ADSR envelope node n{pos} — attack={attack_p} decay={decay_p} sustain={sustain_p} release={release_p}"
                 ));
                 body_lines.push(format!(
                     "    let env_attack = self.params.{attack_p}.smoothed.next() / 1000.0;"
@@ -755,23 +783,37 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push(
                     "    // ADSR state machine: 0=idle, 1=attack, 2=decay, 3=sustain, 4=release".to_string()
                 );
-                body_lines.push(
-                    "    let gate = if self.env_gate { 1.0f32 } else { 0.0f32 };".to_string()
-                );
-                body_lines.push(
-                    "    let env_out = self.run_adsr(gate, env_attack, env_decay, env_sustain, env_release, sample_rate);".to_string()
-                );
-                body_lines.push("    signal_l *= env_out;".to_string());
-                body_lines.push("    signal_r *= env_out;".to_string());
+                body_lines.push(format!(
+                    "    let gate = if self.n{pos}_env_gate {{ 1.0f32 }} else {{ 0.0f32 }};"
+                ));
+                // Call the static run_adsr helper with position-indexed state fields by &mut.
+                // Static call avoids borrow checker conflict (no &self + &mut self.field).
+                body_lines.push(format!(
+                    "    let env_out = Self::run_adsr(gate, env_attack, env_decay, env_sustain, env_release, sample_rate, &mut self.n{pos}_env_state, &mut self.n{pos}_env_level, &mut self.n{pos}_env_release_level);"
+                ));
+                body_lines.push(format!("    let n{pos}_out_l = n{pred}_out_l * env_out;"));
+                body_lines.push(format!("    let n{pos}_out_r = n{pred}_out_r * env_out;"));
             }
             SfgNode::Output { .. } => {
+                // Output node writes predecessor's output back to the buffer.
+                // NOTE: single signal path assumed — Phase 7 generalizes this for parallel routing.
                 body_lines.push("    // GENERATED: write processed stereo signal back to buffer".to_string());
-                body_lines.push("    *out_l = signal_l;".to_string());
-                body_lines.push("    *out_r = signal_r;".to_string());
+                body_lines.push("    // NOTE: single signal path assumed -- Phase 7 generalizes this".to_string());
+                if pos == 0 {
+                    // Degenerate graph: only an Output node — write buffer back unchanged.
+                    body_lines.push("    *out_l = *out_l;".to_string());
+                    body_lines.push("    *out_r = *out_r;".to_string());
+                } else {
+                    let pred = pos - 1;
+                    body_lines.push(format!("    *out_l = n{pred}_out_l;"));
+                    body_lines.push(format!("    *out_r = n{pred}_out_r;"));
+                }
             }
         }
     }
 
+    // Ensure the for loop closes (node_count check prevents empty body edge cases)
+    let _ = node_count;
     body_lines.push("}".to_string());
     body_lines.join("\n")
 }
@@ -806,11 +848,16 @@ fn emit_biquad_coefficients(mode: FilterMode) -> String {
     )
 }
 
-/// Emit the per-sample biquad application for one channel (l or r).
-fn emit_biquad_apply(channel: &str) -> String {
+/// Emit the per-sample biquad application for one channel (l or r) with position indexing.
+///
+/// Reads from the predecessor's named bus (n{pred}_out_{ch}) and updates the position-indexed
+/// state fields (n{pos}_biquad_x1_{ch}, etc.). Writes result to n{pos}_out_{ch}.
+///
+/// This replaces the old flat emit_biquad_apply() for Phase 4+ codegen paths.
+fn emit_biquad_apply_indexed(channel: &str, pos: usize, pred: usize) -> String {
     let ch = channel;
     format!(
-        "    let y_{ch} = (b0/a0)*signal_{ch} + (b1/a0)*self.biquad_x1_{ch} + (b2/a0)*self.biquad_x2_{ch} - (a1/a0)*self.biquad_y1_{ch} - (a2/a0)*self.biquad_y2_{ch};\n    self.biquad_x2_{ch} = self.biquad_x1_{ch}; self.biquad_x1_{ch} = signal_{ch};\n    self.biquad_y2_{ch} = self.biquad_y1_{ch}; self.biquad_y1_{ch} = y_{ch};\n    signal_{ch} = y_{ch};",
+        "    let y_{ch} = (b0/a0)*n{pred}_out_{ch} + (b1/a0)*self.n{pos}_biquad_x1_{ch} + (b2/a0)*self.n{pos}_biquad_x2_{ch} - (a1/a0)*self.n{pos}_biquad_y1_{ch} - (a2/a0)*self.n{pos}_biquad_y2_{ch};\n    self.n{pos}_biquad_x2_{ch} = self.n{pos}_biquad_x1_{ch}; self.n{pos}_biquad_x1_{ch} = n{pred}_out_{ch};\n    self.n{pos}_biquad_y2_{ch} = self.n{pos}_biquad_y1_{ch}; self.n{pos}_biquad_y1_{ch} = y_{ch};\n    let n{pos}_out_{ch} = y_{ch};",
     )
 }
 

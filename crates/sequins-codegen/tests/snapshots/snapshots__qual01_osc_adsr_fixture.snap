@@ -13,13 +13,13 @@ pub struct OscAdsrTest {
     params: Arc<OscAdsrTestParams>,
     // GENERATED: sample rate — set in initialize(), used by delay/filter/osc
     sample_rate: f32,
-    // GENERATED: oscillator phase accumulator (0.0..1.0)
-    osc_phase: f32,
-    // GENERATED: ADSR envelope gate and state
-    env_gate: bool,
-    env_level: f32,
-    env_state: u8,
-    env_release_level: f32,
+    // GENERATED: oscillator phase accumulator for node n0 (0.0..1.0)
+    n0_osc_phase: f32,
+    // GENERATED: ADSR envelope gate and state for node n1
+    n1_env_gate: bool,
+    n1_env_level: f32,
+    n1_env_state: u8,
+    n1_env_release_level: f32,
 }
 
 // GENERATED: params struct with DAW state serialization (TOOL-04)
@@ -111,11 +111,11 @@ impl Default for OscAdsrTest {
         Self {
             params: Arc::new(OscAdsrTestParams::default()),
             sample_rate: 44100.0,
-            osc_phase: 0.0,
-            env_gate: false,
-            env_level: 0.0,
-            env_state: 0,
-            env_release_level: 0.0,
+            n0_osc_phase: 0.0,
+            n1_env_gate: false,
+            n1_env_level: 0.0,
+            n1_env_state: 0,
+            n1_env_release_level: 0.0,
         }
     }
 }
@@ -123,41 +123,45 @@ impl Default for OscAdsrTest {
 impl OscAdsrTest {
     /// Run one sample of the ADSR envelope state machine.
     ///
+    /// Takes mutable references to position-indexed state fields so the same
+    /// helper works for any envelope node position (n0_env_state, n1_env_state, ...).
+    ///
     /// gate > 0.5: trigger attack if in idle/release. gate <= 0.5: trigger release.
     /// Returns the current envelope level (0.0..1.0).
     ///
     /// State codes: 0=idle, 1=attack, 2=decay, 3=sustain, 4=release
-    fn run_adsr(&mut self, gate: f32, attack_s: f32, decay_s: f32, sustain: f32, release_s: f32, sample_rate: f32) -> f32 {
+    #[allow(clippy::too_many_arguments)]
+    fn run_adsr(gate: f32, attack_s: f32, decay_s: f32, sustain: f32, release_s: f32, sample_rate: f32, env_state: &mut u8, env_level: &mut f32, env_release_level: &mut f32) -> f32 {
         let dt = 1.0 / sample_rate;
         if gate > 0.5 {
-            if self.env_state == 0 || self.env_state == 4 {
-                self.env_state = 1; // begin attack
+            if *env_state == 0 || *env_state == 4 {
+                *env_state = 1; // begin attack
             }
         } else {
-            if self.env_state != 0 && self.env_state != 4 {
-                self.env_release_level = self.env_level;
-                self.env_state = 4; // begin release
+            if *env_state != 0 && *env_state != 4 {
+                *env_release_level = *env_level;
+                *env_state = 4; // begin release
             }
         }
-        match self.env_state {
+        match *env_state {
             1 => { // attack
-                self.env_level += dt / attack_s.max(1e-6);
-                if self.env_level >= 1.0 { self.env_level = 1.0; self.env_state = 2; }
+                *env_level += dt / attack_s.max(1e-6);
+                if *env_level >= 1.0 { *env_level = 1.0; *env_state = 2; }
             }
             2 => { // decay
-                self.env_level -= dt / decay_s.max(1e-6);
-                if self.env_level <= sustain { self.env_level = sustain; self.env_state = 3; }
+                *env_level -= dt / decay_s.max(1e-6);
+                if *env_level <= sustain { *env_level = sustain; *env_state = 3; }
             }
             3 => { // sustain
-                self.env_level = sustain;
+                *env_level = sustain;
             }
             4 => { // release
-                self.env_level -= self.env_release_level * dt / release_s.max(1e-6);
-                if self.env_level <= 0.0 { self.env_level = 0.0; self.env_state = 0; }
+                *env_level -= *env_release_level * dt / release_s.max(1e-6);
+                if *env_level <= 0.0 { *env_level = 0.0; *env_state = 0; }
             }
-            _ => { self.env_level = 0.0; } // idle
+            _ => { *env_level = 0.0; } // idle
         }
-        self.env_level
+        *env_level
     }
 }
 
@@ -207,34 +211,31 @@ impl Plugin for OscAdsrTest {
     let mut ch_iter = channel_samples.into_iter();
     let out_l = ch_iter.next().unwrap();
     let out_r = ch_iter.next().unwrap();
-    #[allow(unused_assignments)]
-    let mut signal_l = 0.0f32;
-    #[allow(unused_assignments)]
-    let mut signal_r = 0.0f32;
-    // GENERATED: oscillator — Sine waveform at freq
+    // GENERATED: oscillator node n0 — Sine waveform at freq
     let osc_freq = self.params.freq.smoothed.next();
-    let osc_out = (self.osc_phase * 2.0 * std::f32::consts::PI).sin();
-    self.osc_phase += osc_freq / sample_rate;
-    self.osc_phase -= self.osc_phase.floor();
-    signal_l = osc_out;
-    signal_r = osc_out;
-    // GENERATED: ADSR envelope — attack=attack decay=decay sustain=sustain release=release
+    let osc_out = (self.n0_osc_phase * 2.0 * std::f32::consts::PI).sin();
+    self.n0_osc_phase += osc_freq / sample_rate;
+    self.n0_osc_phase -= self.n0_osc_phase.floor();
+    let n0_out_l = osc_out;
+    let n0_out_r = osc_out;
+    // GENERATED: ADSR envelope node n1 — attack=attack decay=decay sustain=sustain release=release
     let env_attack = self.params.attack.smoothed.next() / 1000.0;
     let env_decay = self.params.decay.smoothed.next() / 1000.0;
     let env_sustain = self.params.sustain.smoothed.next();
     let env_release = self.params.release.smoothed.next() / 1000.0;
     // ADSR state machine: 0=idle, 1=attack, 2=decay, 3=sustain, 4=release
-    let gate = if self.env_gate { 1.0f32 } else { 0.0f32 };
-    let env_out = self.run_adsr(gate, env_attack, env_decay, env_sustain, env_release, sample_rate);
-    signal_l *= env_out;
-    signal_r *= env_out;
+    let gate = if self.n1_env_gate { 1.0f32 } else { 0.0f32 };
+    let env_out = Self::run_adsr(gate, env_attack, env_decay, env_sustain, env_release, sample_rate, &mut self.n1_env_state, &mut self.n1_env_level, &mut self.n1_env_release_level);
+    let n1_out_l = n0_out_l * env_out;
+    let n1_out_r = n0_out_r * env_out;
     // GENERATED: gain from parameter 'level'
     let level_val = self.params.level.smoothed.next();
-    signal_l *= level_val;
-    signal_r *= level_val;
+    let n2_out_l = n1_out_l * level_val;
+    let n2_out_r = n1_out_r * level_val;
     // GENERATED: write processed stereo signal back to buffer
-    *out_l = signal_l;
-    *out_r = signal_r;
+    // NOTE: single signal path assumed -- Phase 7 generalizes this
+    *out_l = n2_out_l;
+    *out_r = n2_out_r;
 }
         ProcessStatus::Normal
     }
