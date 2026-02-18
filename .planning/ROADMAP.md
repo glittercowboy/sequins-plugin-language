@@ -66,7 +66,11 @@ Plans:
   1. A delay-with-feedback plugin compiles and produces the expected decaying echo output in `sequins test`
   2. Writing a feedback path without a delay node inside it produces compile error E0321 (algebraic loop) with a message pointing to the cycle
   3. A plugin with a waveshaper or feedback path that lacks an explicit `dc_blocker` node receives a compiler warning that one was auto-inserted
-**Plans**: TBD
+**Plans:** 3 plans
+Plans:
+- [ ] 08-01-PLAN.md — EdgeKind IR change + ROUTE-06 algebraic loop validation (E0321)
+- [ ] 08-02-PLAN.md — Feedback parser/lowering/codegen/simulation + decaying echo fixture (ROUTE-05)
+- [ ] 08-03-PLAN.md — Severity::Warning + COMP-01 DC blocker auto-insertion
 
 ### Phase 9: DSP Primitives, raw_dsp, RT-Safety, AU, Latency
 **Goal**: Users have access to six new DSP primitives (LFO, envelope follower, allpass, waveshaper, DC blocker, noise), a `raw_dsp {}` escape hatch for custom Rust DSP, RT-safety enforcement that catches allocations during `sequins test`, AUv2 output that loads in Logic Pro, and a static latency declaration.
