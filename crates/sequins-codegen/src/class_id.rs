@@ -54,6 +54,16 @@ pub fn plugin_class_id(name: &str) -> [u8; 16] {
     id
 }
 
+/// Generate the CLAP plugin ID for a plugin.
+///
+/// Format: "com.sequins.{crate_name}" where crate_name is plugin_name.to_lowercase().
+/// This ID is PERMANENT — changing it after shipping destroys DAW preset data.
+/// Documented as permanent per FMT-03.
+pub fn plugin_clap_id(plugin_name: &str) -> String {
+    let crate_name = plugin_name.to_lowercase();
+    format!("com.sequins.{}", crate_name)
+}
+
 /// Format a 16-byte class ID as a Rust array literal for embedding in generated code.
 ///
 /// Example output: `[0x01, 0xab, 0xcd, 0x00, ...]`
