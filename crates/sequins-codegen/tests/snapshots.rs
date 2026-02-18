@@ -717,6 +717,50 @@ fn test_feedback_delay_fixture_codegen() {
 }
 
 // ---------------------------------------------------------------------------
+// Phase 10: Reference plugin codegen snapshot test (Plan 10-01, POC-02)
+// ---------------------------------------------------------------------------
+
+/// POC-02: Regression guard for reference_plugin.sqns codegen output.
+///
+/// Verifies the combined split/feedback/lfo/env_follower plugin compiles
+/// to well-formed Rust source through the full pipeline. This is the primary
+/// integration test for Phase 10 — all four v1.1 feature types in one fixture.
+///
+/// Contract checks:
+/// - lfo_phase state field present (LFO phase accumulator)
+/// - fb_prev_l state field present (feedback prev-cycle state)
+/// - ef_level state field present (env_follower level state)
+/// - mix parameter present (crossfade between dry and env-shaped wet)
+/// - No Mutex in generated code (RT-safety)
+#[test]
+fn test_reference_plugin_fixture_codegen() {
+    let output = emit_from_fixture("reference_plugin.sqns");
+    insta::assert_snapshot!("reference_plugin_codegen", output);
+
+    // All four v1.1 feature types must appear in generated code:
+    assert!(
+        output.contains("lfo_phase"),
+        "reference plugin must contain LFO phase state, got:\n{output}"
+    );
+    assert!(
+        output.contains("fb_prev_l"),
+        "reference plugin must contain feedback prev-cycle state, got:\n{output}"
+    );
+    assert!(
+        output.contains("ef_level"),
+        "reference plugin must contain env_follower level state, got:\n{output}"
+    );
+    assert!(
+        output.contains("mix"),
+        "reference plugin must contain mix parameter, got:\n{output}"
+    );
+    assert!(
+        !output.contains("Mutex"),
+        "generated reference plugin code must not contain Mutex (RT-safety), got:\n{output}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Phase 9: LFO codegen snapshot test (Plan 09-01, DSP-06)
 // ---------------------------------------------------------------------------
 

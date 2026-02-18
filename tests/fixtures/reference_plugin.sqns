@@ -1,0 +1,41 @@
+// examples/reference_plugin.sqns
+// POC-02: Reference plugin exercising parallel routing (split/merge), feedback,
+// LFO modulation, and envelope follower — all four v1.1 features in one .sqns file.
+//
+// This fixture is the end-to-end integration artifact for Phase 10. It proves
+// that split/feedback/lfo/env_follower compose correctly through the full pipeline
+// (lex → parse → check → lower → emit → codegen).
+plugin ReferencePlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param lfo_rate: Hz = 2 [0.1..20]
+    param lfo_depth: = 0.5 [0..1]
+    param ef_attack: ms = 10 [1..100]
+    param ef_release: ms = 100 [1..500]
+    param fb_delay: ms = 80 [10..500]
+    param fb_amount: = 0.4 [0..0.99]
+    param mix: = 0.5 [0..1]
+}
+
+process {
+    split {
+        let dry = input
+        let envelope = input -> env_follower(attack: ef_attack, release: ef_release)
+        let delayed = input -> delay(time: fb_delay, feedback: fb_amount)
+    }
+    let fb_sig = feedback(delayed)
+    let wet = add(delayed, fb_sig) -> dc_blocker
+    let lfo_mod = lfo sine(rate: lfo_rate, depth: lfo_depth)
+    let shaped = multiply(wet, lfo_mod)
+    let env_shaped = multiply(shaped, envelope)
+    mix(dry, env_shaped, mix) -> output
+}
+
+test reference_nonzero {
+    signal impulse
+    assert signal_nonzero
+    assert no_denormals
+}
