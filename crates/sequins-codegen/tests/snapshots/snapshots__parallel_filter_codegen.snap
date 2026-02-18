@@ -41,13 +41,13 @@ pub struct ParallelFilterParams {
     #[id = "bypass"]
     pub bypass: BoolParam,
     // GENERATED: from parallel_filter.sqns — lp_cutoff parameter
-    #[id = "lp_cut"]
+    #[id = "lp_cutoff"]
     pub lp_cutoff: FloatParam,
     // GENERATED: from parallel_filter.sqns — hp_cutoff parameter
-    #[id = "hp_cut"]
+    #[id = "hp_cutoff"]
     pub hp_cutoff: FloatParam,
     // GENERATED: from parallel_filter.sqns — mix_amount parameter
-    #[id = "mix_am"]
+    #[id = "mix_amount"]
     pub mix_amount: FloatParam,
 }
 

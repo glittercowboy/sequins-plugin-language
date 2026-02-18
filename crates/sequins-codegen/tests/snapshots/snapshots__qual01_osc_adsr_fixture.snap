@@ -39,10 +39,10 @@ pub struct OscAdsrTestParams {
     #[id = "decay"]
     pub decay: FloatParam,
     // GENERATED: from osc_adsr.sqns — sustain parameter
-    #[id = "sustai"]
+    #[id = "sustain"]
     pub sustain: FloatParam,
     // GENERATED: from osc_adsr.sqns — release parameter
-    #[id = "releas"]
+    #[id = "release"]
     pub release: FloatParam,
     // GENERATED: from osc_adsr.sqns — level parameter
     #[id = "level"]

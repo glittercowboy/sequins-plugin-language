@@ -615,13 +615,14 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
 /// Per the plan spec, this generates:
 /// 1. A `#[derive(Params)]` struct with:
 ///    - `#[id = "bypass"] pub bypass: BoolParam` (always present)
-///    - For each IrParamDecl: `#[id = "{truncated_name}"] pub {name}: FloatParam`
+///    - For each IrParamDecl: `#[id = "{name}"] pub {name}: FloatParam`
 /// 2. A `Default` impl that constructs each FloatParam with correct FloatRange,
 ///    smoother, unit string, and display name.
 ///
-/// # ID truncation
-/// nih-plug's #[id] has a 6-character limit. IDs exceeding this cause a
-/// compile-time error in the generated plugin. Truncate to first 6 chars.
+/// # ID stability
+/// nih-plug's #[id] has NO length limit — it is a plain String key used for
+/// state serialization. Use the full parameter name as the ID. This is stable
+/// as long as the parameter name doesn't change (which it shouldn't post-ship).
 pub fn emit_params_from_decls(
     plugin_name: &str,
     param_decls: &[IrParamDecl],
@@ -631,8 +632,9 @@ pub fn emit_params_from_decls(
     let struct_fields: String = param_decls
         .iter()
         .map(|p| {
-            // Truncate ID to first 6 chars (nih-plug limit — see Phase 4 research Pattern 1)
-            let id = p.name.chars().take(6).collect::<String>();
+            // Use the full parameter name as the #[id] — nih-plug has no length limit.
+            // Do NOT truncate: truncation causes state loss if two params share a 6-char prefix.
+            let id = &p.name;
             format!(
                 "    // GENERATED: from {} — {} parameter\n    #[id = \"{}\"]\n    pub {}: FloatParam,",
                 source_file, p.name, id, p.name
@@ -704,7 +706,9 @@ fn emit_params_struct_from_decls(plugin_name: &str, param_decls: &[IrParamDecl],
     let fields: String = param_decls
         .iter()
         .map(|p| {
-            let id = p.name.chars().take(6).collect::<String>();
+            // Use the full parameter name as the #[id] — nih-plug has no length limit.
+            // Do NOT truncate: truncation causes state loss if two params share a 6-char prefix.
+            let id = &p.name;
             format!(
                 "    // GENERATED: from {} — {} parameter\n    #[id = \"{}\"]\n    pub {}: FloatParam,",
                 source_file, p.name, id, p.name

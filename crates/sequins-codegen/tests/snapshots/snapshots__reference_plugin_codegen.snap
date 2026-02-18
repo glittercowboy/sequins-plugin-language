@@ -42,22 +42,22 @@ pub struct ReferencePluginParams {
     #[id = "bypass"]
     pub bypass: BoolParam,
     // GENERATED: from reference_plugin.sqns — lfo_rate parameter
-    #[id = "lfo_ra"]
+    #[id = "lfo_rate"]
     pub lfo_rate: FloatParam,
     // GENERATED: from reference_plugin.sqns — lfo_depth parameter
-    #[id = "lfo_de"]
+    #[id = "lfo_depth"]
     pub lfo_depth: FloatParam,
     // GENERATED: from reference_plugin.sqns — ef_attack parameter
-    #[id = "ef_att"]
+    #[id = "ef_attack"]
     pub ef_attack: FloatParam,
     // GENERATED: from reference_plugin.sqns — ef_release parameter
-    #[id = "ef_rel"]
+    #[id = "ef_release"]
     pub ef_release: FloatParam,
     // GENERATED: from reference_plugin.sqns — fb_delay parameter
-    #[id = "fb_del"]
+    #[id = "fb_delay"]
     pub fb_delay: FloatParam,
     // GENERATED: from reference_plugin.sqns — fb_amount parameter
-    #[id = "fb_amo"]
+    #[id = "fb_amount"]
     pub fb_amount: FloatParam,
     // GENERATED: from reference_plugin.sqns — mix parameter
     #[id = "mix"]

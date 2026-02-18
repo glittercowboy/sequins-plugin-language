@@ -14,14 +14,15 @@
 
 use indoc::formatdoc;
 
-/// Pinned nih-plug git revision — known-good master commit.
+/// Pinned nih-plug git revision — known-good commit from our fork.
 ///
 /// Updated intentionally. The generated Cargo.lock in the plugin project
 /// provides full reproducibility. Never use a floating "master" ref.
 ///
-/// Updated from research-phase placeholder (7ec69d0 was invalid) to verified
-/// current HEAD of robbert-vdh/nih-plug as of 2026-02-17.
-const NIH_PLUG_REV: &str = "28b149ec4d62757d0b448809148a0c3ca6e09a95";
+/// Fork: glittercowboy/nih-plug (based on upstream 28b149e)
+/// Patch: fix VST3/CLAP state restore not notifying host to refresh param UI.
+/// Without this, DAWs show stale default values after loading a project.
+const NIH_PLUG_REV: &str = "fe4ad2b22e3f8486b456b61d600339041d1449ee";
 
 /// Generate the top-level Cargo.toml for the plugin Cargo workspace.
 ///
@@ -72,7 +73,7 @@ pub fn cargo_toml_with_features(crate_name: &str, au: bool, has_noise: bool, has
         crate-type = ["cdylib"]
 
         [dependencies]
-        nih_plug = {{ git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }}{au_dep}{rand_dep}
+        nih_plug = {{ git = "https://github.com/glittercowboy/nih-plug.git", rev = "{rev}" }}{au_dep}{rand_dep}
         {features_section}
     "#,
         crate_name = crate_name,
@@ -144,7 +145,7 @@ pub fn xtask_cargo_toml(_workspace_root: &str) -> String {
         edition = "2021"
 
         [dependencies]
-        nih_plug_xtask = {{ git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }}
+        nih_plug_xtask = {{ git = "https://github.com/glittercowboy/nih-plug.git", rev = "{rev}" }}
     "#,
         rev = NIH_PLUG_REV,
     }

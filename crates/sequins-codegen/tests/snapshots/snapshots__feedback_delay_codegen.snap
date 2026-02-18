@@ -36,10 +36,10 @@ pub struct FeedbackDelayParams {
     #[id = "bypass"]
     pub bypass: BoolParam,
     // GENERATED: from feedback_delay.sqns — delay_time parameter
-    #[id = "delay_"]
+    #[id = "delay_time"]
     pub delay_time: FloatParam,
     // GENERATED: from feedback_delay.sqns — feedback_amount parameter
-    #[id = "feedba"]
+    #[id = "feedback_amount"]
     pub feedback_amount: FloatParam,
     // GENERATED: from feedback_delay.sqns — mix parameter
     #[id = "mix"]
