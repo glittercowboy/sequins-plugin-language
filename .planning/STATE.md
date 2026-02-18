@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 7 — Parallel Routing and Signal Math
-Plan: 2 of 4 complete (07-01 done, 07-02 done)
-Status: Phase 7 in progress
-Last activity: 2026-02-18 — 07-02 complete (signal math AST/IR: MixCall/AddCall/MultiplyCall/SplitBlock)
+Plan: 4 of 4 complete (07-01 done, 07-02 done, 07-03 done, 07-04 done)
+Status: Phase 7 complete — Phase 8 next
+Last activity: 2026-02-18 — 07-04 complete (signal type enforcement: SignalType enum, validate_signal_types(), E0420, control_to_output.sqns fixture)
 
 **Progress bar:** Phase 7 of 10 (Phases 1-6 complete, Phases 7-10 pending)
 
@@ -42,6 +42,7 @@ Last activity: 2026-02-18 — 07-02 complete (signal math AST/IR: MixCall/AddCal
 | Phase 06-ir-foundation-codegen-refactor P02 | 18 | 3 tasks | 7 files |
 | Phase 07 P01 | 7 | 2 tasks | 10 files |
 | Phase 07 P02 | 11 | 2 tasks | 8 files |
+| Phase 07 P04 | 6 | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -127,6 +128,9 @@ Recent decisions affecting current work:
 - [Phase 07-02]: SplitBlock desugars at convert_raw_process_block() level — enables multiple Let statements from single SplitBlock position
 - [Phase 07-02]: Mix/Add/Multiply IR nodes use continue to skip chain edge; predecessors from named bindings only
 - [Phase 07-02]: node_to_position() and schedule_connected_with_idx() added for Plan 07-03 multi-predecessor codegen lookups
+- [Phase 07]: validate_signal_types() takes &mut DiagnosticBag — accumulates E0420 alongside E0500 in same bag for unified error rendering
+- [Phase 07]: SignalType enum defined locally in validate.rs — avoids cross-crate coupling; only validation code needs it
+- [Phase 07]: Multiply output classified as Audio regardless of modulator type — audio * control = audio (semantically correct for LFO modulation)
 
 ### v1.1 Architecture Decisions
 
@@ -156,5 +160,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 07-02-PLAN.md (signal math AST/IR: MixCall/AddCall/MultiplyCall/SplitBlock + SfgNode::Mix/Add/Multiply) — Phase 7 Plan 2 of 4
-Resume file: .planning/phases/07-parallel-routing-and-signal-math/07-03-PLAN.md (Phase 7 next)
+Stopped at: Completed 07-04-PLAN.md (signal type enforcement: validate_signal_types, E0420, control_to_output fixture) — Phase 7 all 4 plans complete
+Resume file: Phase 8 — next phase (feedback/delay lines)
