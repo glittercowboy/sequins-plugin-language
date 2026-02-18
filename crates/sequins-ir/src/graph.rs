@@ -189,13 +189,24 @@ impl SfgGraph {
     /// In the SFG DAG, edges are directed source → sink (signal flows along edges).
     /// Predecessors of a node are those nodes that produce signal feeding into it.
     ///
-    /// This is used by the simulation backend to gather input signals from predecessor
+    /// **Ordering guarantee:** Predecessors are returned in the order the edges were added
+    /// to the graph (insertion order, FIFO). This is important for multi-predecessor nodes
+    /// like Mix and Add, where argument order (`a` before `b`) determines signal semantics.
+    ///
+    /// petgraph's StableDiGraph `edges_directed(Incoming)` returns edges in reverse insertion
+    /// order (LIFO — last added is first iterated). We reverse the result here to restore
+    /// insertion order so that callers can rely on `preds[0] = first-connected = a`.
+    ///
+    /// This is used by codegen and simulation to gather input signals from predecessor
     /// nodes when evaluating a node in topological order.
     pub fn predecessors(&self, idx: NodeIndex) -> Vec<NodeIndex> {
-        self.dag
+        let mut preds: Vec<NodeIndex> = self.dag
             .edges_directed(idx, petgraph::Direction::Incoming)
             .map(|edge| edge.source())
-            .collect()
+            .collect();
+        // Reverse to get insertion order (petgraph iterates incoming edges in LIFO order)
+        preds.reverse();
+        preds
     }
 
     /// Returns the SfgNode for the given NodeIndex, if it exists.

@@ -18,6 +18,63 @@ use sequins_sim::runner::{SignalKind, TestCase, run_tests};
 use sequins_sim::signals::{impulse, silence};
 
 // ---------------------------------------------------------------------------
+// Phase 7: Parallel routing simulation helpers
+// ---------------------------------------------------------------------------
+
+/// Build a mix-node SfgGraph for ROUTE-04 dry/wet simulation tests.
+///
+/// Graph: let dry = input; let wet = input -> filter lp(...); mix(dry, wet, mix_amount) -> output
+/// This exercises the Mix node with two distinct signal paths — a pass-through and a filtered path.
+fn make_dry_wet_graph() -> sequins_ir::graph::SfgGraph {
+    use sequins_ir::lower;
+    let src = r#"plugin DryWetTest {
+    input stereo
+    output stereo
+}
+
+params {
+    param lp_cutoff: Hz = 500 [20..20000]
+    param mix_amount: = 0.5 [0..1]
+}
+
+process {
+    let dry = input
+    let wet = input -> filter lp(freq: lp_cutoff, q: 0.707)
+    mix(dry, wet, mix_amount) -> output
+}"#;
+    let (typed_opt, bag) = sequins_types::check(src, "dry_wet_test.sqns");
+    assert!(!bag.has_errors(), "test setup: {:?}", bag.diagnostics());
+    let typed = typed_opt.expect("test setup: no TypedAst");
+    lower(&typed, "dry_wet_test.sqns")
+}
+
+/// Build an add-node SfgGraph for parallel merge simulation tests.
+///
+/// Graph: let a = input -> filter lp(...); let b = input -> filter hp(...); add(a, b) -> output
+fn make_add_graph() -> sequins_ir::graph::SfgGraph {
+    use sequins_ir::lower;
+    let src = r#"plugin AddTest {
+    input stereo
+    output stereo
+}
+
+params {
+    param lp_cutoff: Hz = 500 [20..20000]
+    param hp_cutoff: Hz = 2000 [20..20000]
+}
+
+process {
+    let lp_path = input -> filter lp(freq: lp_cutoff, q: 0.707)
+    let hp_path = input -> filter hp(freq: hp_cutoff, q: 0.707)
+    add(lp_path, hp_path) -> output
+}"#;
+    let (typed_opt, bag) = sequins_types::check(src, "add_test.sqns");
+    assert!(!bag.has_errors(), "test setup: {:?}", bag.diagnostics());
+    let typed = typed_opt.expect("test setup: no TypedAst");
+    lower(&typed, "add_test.sqns")
+}
+
+// ---------------------------------------------------------------------------
 // Helper: build a gain SfgGraph via lower() for integration tests
 // ---------------------------------------------------------------------------
 
@@ -254,4 +311,94 @@ fn test_render_json_snapshot() {
     let _: serde_json::Value = serde_json::from_str(&json_str)
         .expect("render_json must produce valid JSON");
     insta::assert_snapshot!("render_json", json_str);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7: ROUTE-04 dry/wet simulation tests
+// ---------------------------------------------------------------------------
+
+/// ROUTE-04: At mix_amount=0.0, output must match dry signal (no processing).
+///
+/// mix(dry, wet, 0.0) = dry*(1-0.0) + wet*0.0 = dry.
+/// For an impulse input, the dry signal is [1.0, 0.0, 0.0, ...].
+/// Output must match the input impulse exactly (within tolerance).
+#[test]
+fn test_mix_at_zero_equals_dry() {
+    let graph = make_dry_wet_graph();
+    let input = impulse(16);
+
+    // mix_amount=0.0 → fully dry signal
+    let interp = SfgInterpreter::new().with_param("mix_amount", 0.0);
+    let output = interp.simulate(&graph, &input);
+
+    assert_eq!(output.len(), input.len(), "output length must match input length");
+    assert!(
+        (output[0] - 1.0f32).abs() < 1e-5,
+        "ROUTE-04: mix at amount=0.0 must pass impulse through unchanged, got output[0]={}",
+        output[0]
+    );
+    assert!(
+        (output[1]).abs() < 1e-5,
+        "ROUTE-04: mix at amount=0.0 impulse tail must be ~0.0, got output[1]={}",
+        output[1]
+    );
+}
+
+/// ROUTE-04: At mix_amount=1.0, output must match wet (filtered) signal.
+///
+/// mix(dry, wet, 1.0) = dry*0.0 + wet*1.0 = wet.
+/// For an impulse input through a lowpass filter, output[0] ≠ 1.0 and the
+/// signal shows filter decay. The key check: output ≠ raw impulse (filtering happened).
+#[test]
+fn test_mix_at_one_equals_wet() {
+    let graph = make_dry_wet_graph();
+    let input = impulse(16);
+
+    // mix_amount=1.0 → fully wet (filtered) signal
+    let interp = SfgInterpreter::new()
+        .with_param("mix_amount", 1.0)
+        .with_param("lp_cutoff", 500.0);
+    let output = interp.simulate(&graph, &input);
+
+    assert_eq!(output.len(), input.len(), "output length must match input length");
+
+    // At mix=1.0, output is the fully wet (lowpass filtered) signal.
+    // A lowpass at 500Hz cuts high frequencies, so the impulse response has
+    // energy spread across samples (not just at sample 0).
+    // Key: the sum of output energy must be approximately equal to the sum of input energy
+    // (a lowpass filter preserves DC — the DC gain at f=0 is 1.0 for unity-gain biquad).
+    // But sample[0] will be less than 1.0 because energy is spread.
+    // We test that output ≠ dry (i.e., at least one tail sample is nonzero).
+    let tail_energy: f32 = output[1..8].iter().map(|&s| s * s).sum();
+    assert!(
+        tail_energy > 1e-8,
+        "ROUTE-04: mix at amount=1.0 must show filter decay (nonzero tail), got tail_energy={}",
+        tail_energy
+    );
+}
+
+/// ROUTE-04: Simulation test for add(lp, hp) sum of two parallel filter paths.
+///
+/// add() must sum the lp_path and hp_path outputs sample-by-sample.
+/// For an impulse input, the sum of a LP and HP filter pair approximates a flat response
+/// (they complement each other). The output must be signal_nonzero.
+#[test]
+fn test_add_parallel_filters_output_nonzero() {
+    let graph = make_add_graph();
+    let input = impulse(32);
+
+    let interp = SfgInterpreter::new()
+        .with_param("lp_cutoff", 500.0)
+        .with_param("hp_cutoff", 2000.0);
+    let output = interp.simulate(&graph, &input);
+
+    assert_eq!(output.len(), input.len(), "output length must match input length");
+
+    // The add node sums two filter paths — output must be non-zero
+    let total_energy: f32 = output.iter().map(|&s| s * s).sum();
+    assert!(
+        total_energy > 1e-5,
+        "ROUTE-03: add(lp, hp) output must be non-zero, got total_energy={}",
+        total_energy
+    );
 }

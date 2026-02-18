@@ -1,0 +1,26 @@
+plugin ParallelFilter {
+    input stereo
+    output stereo
+}
+
+params {
+    param lp_cutoff: Hz = 500 [20..5000]
+    param hp_cutoff: Hz = 2000 [200..20000]
+    param mix_amount: = 0.5 [0..1]
+}
+
+process {
+    split {
+        let dry = input
+        let lp_path = input -> filter lp(freq: lp_cutoff, q: 0.707)
+        let hp_path = input -> filter hp(freq: hp_cutoff, q: 0.707)
+    }
+    let wet = add(lp_path, hp_path)
+    mix(dry, wet, mix_amount) -> output
+}
+
+test dry_wet_passthrough {
+    signal impulse
+    assert signal_nonzero
+    assert no_denormals
+}

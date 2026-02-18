@@ -215,7 +215,60 @@ impl SfgInterpreter {
                 sum
             };
 
-            let node_output = self.process_node(node, &input_signal, n);
+            // Phase 7 signal math nodes need individual predecessor signals (not summed).
+            // Handle them before the generic process_node() path.
+            let node_output = match node {
+                SfgNode::Mix { amount_param, .. } => {
+                    // Mix: crossfade between two predecessor signals.
+                    // a*(1-amount) + b*amount where a=predecessors[0], b=predecessors[1].
+                    let amount = self.param(amount_param, 0.5);
+                    let (sig_a, sig_b) = if predecessors.len() >= 2 {
+                        let a = signals.get(&predecessors[0]).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                        let b = signals.get(&predecessors[1]).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                        (a, b)
+                    } else {
+                        // Degenerate: only 1 predecessor — mix with itself
+                        let a = signals.get(predecessors.first().unwrap_or(&idx)).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                        (a.clone(), a)
+                    };
+                    sig_a.iter().zip(sig_b.iter()).map(|(&a, &b)| {
+                        a * (1.0 - amount) + b * amount
+                    }).collect()
+                }
+                SfgNode::Add { .. } => {
+                    // Add: sample-by-sample sum of two predecessor signals.
+                    let (sig_a, sig_b) = if predecessors.len() >= 2 {
+                        let a = signals.get(&predecessors[0]).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                        let b = signals.get(&predecessors[1]).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                        (a, b)
+                    } else {
+                        let a = signals.get(predecessors.first().unwrap_or(&idx)).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                        (a.clone(), a)
+                    };
+                    sig_a.iter().zip(sig_b.iter()).map(|(&a, &b)| a + b).collect()
+                }
+                SfgNode::Multiply { modulator_param, .. } => {
+                    // Multiply: signal * param_value or signal * modulator_signal.
+                    if let Some(param_name) = modulator_param {
+                        // Parameter-driven: single predecessor signal * param value
+                        let mod_val = self.param(param_name, 1.0);
+                        let sig = signals.get(predecessors.first().unwrap_or(&idx)).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                        sig.iter().map(|&s| s * mod_val).collect()
+                    } else {
+                        // Signal-bus modulator: two predecessors
+                        let (sig, modsig) = if predecessors.len() >= 2 {
+                            let s = signals.get(&predecessors[0]).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                            let m = signals.get(&predecessors[1]).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                            (s, m)
+                        } else {
+                            let s = signals.get(predecessors.first().unwrap_or(&idx)).cloned().unwrap_or_else(|| vec![0.0f32; n]);
+                            (s.clone(), s)
+                        };
+                        sig.iter().zip(modsig.iter()).map(|(&s, &m)| s * m).collect()
+                    }
+                }
+                _ => self.process_node(node, &input_signal, n),
+            };
 
             if let SfgNode::Output { .. } = node {
                 output_idx = Some(idx);
@@ -386,11 +439,13 @@ impl SfgInterpreter {
                 input_signal.to_vec()
             }
 
-            // Phase 7 signal math nodes — simulation implemented in Plan 07-03.
-            // These pass through the input signal unchanged until Plan 03 sim lands.
+            // Phase 7 signal math nodes (Mix, Add, Multiply) are handled in simulate()
+            // before process_node() is called — they need access to individual predecessor
+            // signals from the signals map, which is not available here.
+            // This arm is unreachable in normal execution.
             SfgNode::Mix { .. } | SfgNode::Add { .. } | SfgNode::Multiply { .. } => {
-                // Pass-through: return input unchanged for now.
-                // Plan 07-03 will implement multi-predecessor signal mixing here.
+                // Fallback: should not be reached — simulate() handles these directly.
+                // Return pass-through to avoid panicking on unexpected call.
                 input_signal.to_vec()
             }
         }

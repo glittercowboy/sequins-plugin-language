@@ -457,6 +457,56 @@ fn test_qual01_osc_adsr_fixture_byte_identical() {
     insta::assert_snapshot!("qual01_osc_adsr_fixture", output);
 }
 
+// ---------------------------------------------------------------------------
+// Phase 7 parallel routing fixture test (Plan 07-03)
+// ---------------------------------------------------------------------------
+
+/// Compile parallel_filter.sqns through the full pipeline and snapshot the generated Rust.
+///
+/// This test proves that the split/merge parallel routing pattern (ROUTE-01 through ROUTE-04)
+/// works end-to-end: parse → type check → lower → emit_plugin().
+///
+/// Contract checks:
+/// - Generated code contains mix_amount crossfade arithmetic (ROUTE-04)
+/// - Generated code contains add arithmetic for the two filter paths (ROUTE-03)
+/// - Both filter nodes have distinct position-indexed state fields (LANG-09)
+/// - No Mutex in generated code
+#[test]
+fn test_parallel_filter_fixture_codegen() {
+    let output = emit_from_fixture("parallel_filter.sqns");
+    insta::assert_snapshot!("parallel_filter_codegen", output);
+
+    // ROUTE-04: mix_amount crossfade must appear in generated code
+    assert!(
+        output.contains("mix_amount"),
+        "parallel filter must contain mix_amount crossfade arithmetic, got:\n{output}"
+    );
+
+    // ROUTE-03: add arithmetic for merging the two filter paths
+    assert!(
+        output.contains("add node"),
+        "parallel filter must contain add node comment for path merge, got:\n{output}"
+    );
+
+    // LANG-09: two filters produce distinct state field names via position indexing
+    // The lp and hp filter nodes must have different n{pos}_biquad_* field names.
+    // With input at n0, lp_path filter at n1, hp_path filter at n2 (or different positions),
+    // both biquad state variable prefixes must appear.
+    let biquad_fields: Vec<_> = (0..10)
+        .filter(|i| output.contains(&format!("n{i}_biquad_x1_l")))
+        .collect();
+    assert!(
+        biquad_fields.len() >= 2,
+        "parallel filter must have at least 2 distinct filter state field positions (LANG-09), found positions: {:?}",
+        biquad_fields
+    );
+
+    assert!(
+        !output.contains("Mutex"),
+        "generated parallel filter code must not contain Mutex, got:\n{output}"
+    );
+}
+
 /// Verify that emit_plugin() dispatches correctly for Phase 4 graphs with param_decls.
 ///
 /// A Phase 4 plugin (non-empty param_decls) must produce code that:
