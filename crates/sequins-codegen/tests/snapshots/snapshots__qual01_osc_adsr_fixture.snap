@@ -233,7 +233,6 @@ impl Plugin for OscAdsrTest {
     let n2_out_l = n1_out_l * level_val;
     let n2_out_r = n1_out_r * level_val;
     // GENERATED: write processed stereo signal back to buffer
-    // NOTE: single signal path assumed -- Phase 7 generalizes this
     *out_l = n2_out_l;
     *out_r = n2_out_r;
 }

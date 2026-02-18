@@ -84,6 +84,26 @@ pub fn run_build(
     let crate_name = graph.crate_name().to_string();
 
     // ------------------------------------------------------------------ //
+    // Step 3b: Graph validation (cycle detection + signal type check)     //
+    // ------------------------------------------------------------------ //
+    // graph_validate() runs cycle detection (E0500).
+    // validate_signal_types() enforces TYPE-02: control signals (osc/envelope)
+    // cannot route directly to audio output (E0420).
+    // Both must pass before codegen proceeds — invalid graphs must not emit code.
+    if verbose {
+        eprintln!("[sequins] Validating signal flow graph...");
+    }
+
+    let mut graph_bag = sequins_ir::graph_validate(&graph);
+    sequins_ir::validate_signal_types(&graph, &mut graph_bag);
+
+    if graph_bag.has_errors() {
+        let rendered = render_text(&graph_bag, &src, filename)?;
+        eprint!("{rendered}");
+        return Err("Sequins compilation failed".into());
+    }
+
+    // ------------------------------------------------------------------ //
     // Step 4: Write generated Cargo project                               //
     // ------------------------------------------------------------------ //
     // Generated project lives at ~/.sequins/generated/{crate_name}/ — NOT

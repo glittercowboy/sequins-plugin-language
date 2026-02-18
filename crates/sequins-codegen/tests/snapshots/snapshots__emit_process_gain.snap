@@ -14,7 +14,6 @@ for channel_samples in buffer.iter_samples() {
     let n1_out_l = n0_out_l * 1_val;
     let n1_out_r = n0_out_r * 1_val;
     // GENERATED: write processed stereo signal back to buffer
-    // NOTE: single signal path assumed -- Phase 7 generalizes this
     *out_l = n1_out_l;
     *out_r = n1_out_r;
 }

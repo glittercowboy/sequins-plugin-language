@@ -3,7 +3,14 @@
 // graph_validate() checks the DAG for cycles and emits E0500 diagnostics
 // with the full cycle path reconstructed for clear error messages.
 //
+// validate_signal_types() enforces TYPE-01 and TYPE-02:
+//   TYPE-01: Oscillator and Envelope nodes produce SignalType::Control.
+//            All other DSP nodes produce SignalType::Audio.
+//   TYPE-02: A control signal cannot be routed directly to audio output.
+//            Emits E0420 with a fix hint pointing to multiply().
+//
 // Error code range: E0500–E0549 (Graph phase, per diagnostic.rs scheme).
+// Error code E0420: signal type error (TypeChecker phase).
 //
 // Always call graph_validate() before schedule() — schedule() panics on cycles.
 // The separation keeps schedule() simple (just toposort) and validation focused.
@@ -12,6 +19,73 @@ use petgraph::algo;
 use sequins_diagnostics::{DiagnosticBag, Phase};
 
 use crate::graph::SfgGraph;
+use crate::node::SfgNode;
+
+/// Signal type classification for SFG nodes.
+///
+/// Audio signals represent actual audio data flowing through the plugin.
+/// Control signals represent modulation data (LFO output, envelope levels)
+/// that should NOT be routed directly to audio output.
+///
+/// TYPE-01: Oscillator and Envelope nodes produce Control signals.
+/// All other DSP nodes produce or pass through Audio signals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalType {
+    /// Audio signal — valid as input to DSP nodes and audio output
+    Audio,
+    /// Control signal — valid as modulator but NOT as direct audio output
+    Control,
+}
+
+/// Returns the signal type produced by a node.
+///
+/// TYPE-01: Oscillator and Envelope → Control; everything else → Audio.
+/// multiply() is special: output is Audio when the primary input is Audio
+/// (regardless of modulator type). This is semantically correct: multiplying
+/// audio by an envelope produces a shaped audio signal.
+fn node_signal_type(node: &SfgNode) -> SignalType {
+    match node {
+        SfgNode::Oscillator(_) => SignalType::Control,
+        SfgNode::Envelope(_) => SignalType::Control,
+        _ => SignalType::Audio,
+    }
+}
+
+/// Validate that no control signal flows directly to the audio output.
+///
+/// Walks the SFG schedule and checks each node feeding into the Output node.
+/// If a predecessor of Output produces a Control signal, emits E0420.
+///
+/// TYPE-02: control signal → output = compile error with fix hint.
+///
+/// Note: This validation runs AFTER graph_validate() (cycle detection).
+/// The graph is guaranteed to be a valid DAG at this point.
+pub fn validate_signal_types(graph: &SfgGraph, bag: &mut DiagnosticBag) {
+    let schedule = graph.schedule();
+
+    for &idx in &schedule {
+        if let Some(SfgNode::Output { .. }) = graph.node_data(idx) {
+            // Check all predecessors of the Output node
+            for pred_idx in graph.predecessors(idx) {
+                if let Some(pred_node) = graph.node_data(pred_idx) {
+                    if node_signal_type(pred_node) == SignalType::Control {
+                        let span = pred_node.span();
+                        bag.error(
+                            "E0420",
+                            span.start,
+                            span.end,
+                            "control signal cannot be routed directly to audio output",
+                            "Use multiply(input, lfo_signal) to modulate audio with the control signal, \
+                             or use gain() to scale the signal to audio range. \
+                             Control signals (from osc/envelope) are modulation data, not audio.",
+                            Phase::TypeChecker,
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// Validate the signal flow graph for structural correctness.
 ///
@@ -254,6 +328,204 @@ mod tests {
             !result.has_errors(),
             "valid gain→output graph must produce no errors, got: {:?}",
             result.diagnostics()
+        );
+    }
+
+    // ── TDD Tests for validate_signal_types() — TYPE-01 and TYPE-02 ─────────
+
+    /// Helper: build an SfgGraph by hand with the given dag/output_idx.
+    ///
+    /// Uses a minimal GainNode placeholder for the gain_idx backward-compat field.
+    fn make_graph(
+        dag: StableDiGraph<SfgNode, ()>,
+        output_idx: petgraph::graph::NodeIndex,
+    ) -> SfgGraph {
+        let gain_node = GainNode {
+            param_name: "gain".to_string(),
+            source_line: 1,
+        };
+        // Find a gain node or use output_idx as placeholder
+        let gain_idx = dag.node_indices()
+            .find(|&idx| matches!(dag.node_weight(idx), Some(SfgNode::Gain(_))))
+            .unwrap_or(output_idx);
+        SfgGraph {
+            plugin_name: "TestPlugin".to_string(),
+            source_file: "test.sqns".to_string(),
+            gain_node,
+            param_decls: vec![],
+            dag,
+            gain_idx,
+            output_idx,
+        }
+    }
+
+    /// TYPE-02: Oscillator → Output triggers E0420 with "control signal" message
+    /// and a hint mentioning "multiply".
+    ///
+    /// RED phase: fails because validate_signal_types() does not exist.
+    #[test]
+    fn test_oscillator_to_output_triggers_e0420() {
+        use crate::node::OscillatorNode;
+        use crate::node::Waveform;
+
+        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+
+        let osc_idx = dag.add_node(SfgNode::Oscillator(OscillatorNode {
+            waveform: Waveform::Sine,
+            freq_param: "rate".to_string(),
+            span: SimpleSpan::from(8..20),
+        }));
+        let output_idx = dag.add_node(SfgNode::Output {
+            span: SimpleSpan::from(24..30),
+        });
+        dag.add_edge(osc_idx, output_idx, ());
+
+        let graph = make_graph(dag, output_idx);
+
+        let mut bag = graph_validate(&graph);
+        // graph_validate produces no errors for a valid DAG — then we add signal type check
+        assert!(!bag.has_errors(), "graph_validate should not fire on acyclic graph");
+
+        validate_signal_types(&graph, &mut bag);
+
+        assert!(
+            bag.has_errors(),
+            "Oscillator → Output must trigger E0420 (control signal to audio output)"
+        );
+
+        let diags = bag.diagnostics();
+        assert_eq!(diags.len(), 1, "Must produce exactly one E0420 diagnostic");
+
+        let diag = &diags[0];
+        assert_eq!(diag.code, "E0420", "Error code must be E0420, got {}", diag.code);
+        assert!(
+            diag.message.contains("control signal"),
+            "E0420 message must mention 'control signal', got: '{}'",
+            diag.message
+        );
+        assert!(
+            diag.hint.contains("multiply"),
+            "E0420 hint must mention 'multiply' as the fix, got: '{}'",
+            diag.hint
+        );
+    }
+
+    /// TYPE-02: Envelope → Output triggers E0420.
+    ///
+    /// RED phase: fails because validate_signal_types() does not exist.
+    #[test]
+    fn test_envelope_to_output_triggers_e0420() {
+        use crate::node::EnvelopeNode;
+
+        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+
+        let env_idx = dag.add_node(SfgNode::Envelope(EnvelopeNode {
+            attack_param: "attack".to_string(),
+            decay_param: "decay".to_string(),
+            sustain_param: "sustain".to_string(),
+            release_param: "release".to_string(),
+            span: SimpleSpan::from(8..40),
+        }));
+        let output_idx = dag.add_node(SfgNode::Output {
+            span: SimpleSpan::from(44..50),
+        });
+        dag.add_edge(env_idx, output_idx, ());
+
+        let graph = make_graph(dag, output_idx);
+
+        let mut bag = graph_validate(&graph);
+        validate_signal_types(&graph, &mut bag);
+
+        assert!(
+            bag.has_errors(),
+            "Envelope → Output must trigger E0420"
+        );
+
+        let diag = &bag.diagnostics()[0];
+        assert_eq!(diag.code, "E0420");
+        assert!(
+            diag.message.contains("control signal"),
+            "E0420 message must mention 'control signal', got: '{}'",
+            diag.message
+        );
+    }
+
+    /// TYPE-01 + TYPE-02 happy path: Multiply → Output does NOT trigger E0420.
+    ///
+    /// multiply(input, lfo) → output: Multiply node output is Audio (primary signal
+    /// path is Audio). This pattern is the correct way to use a control signal.
+    ///
+    /// RED phase: fails because validate_signal_types() does not exist.
+    #[test]
+    fn test_multiply_to_output_no_e0420() {
+        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+
+        // Input → Multiply → Output (lfo is a second predecessor of Multiply)
+        let input_idx = dag.add_node(SfgNode::Input {
+            span: SimpleSpan::from(0..5),
+        });
+        let mul_idx = dag.add_node(SfgNode::Multiply {
+            modulator_param: None,
+            span: SimpleSpan::from(6..20),
+        });
+        let output_idx = dag.add_node(SfgNode::Output {
+            span: SimpleSpan::from(24..30),
+        });
+
+        dag.add_edge(input_idx, mul_idx, ());
+        dag.add_edge(mul_idx, output_idx, ());
+
+        let graph = make_graph(dag, output_idx);
+
+        let mut bag = graph_validate(&graph);
+        validate_signal_types(&graph, &mut bag);
+
+        assert!(
+            !bag.has_errors(),
+            "Multiply → Output must NOT trigger E0420 (Multiply output is Audio), \
+             got errors: {:?}",
+            bag.diagnostics()
+        );
+    }
+
+    /// Audio chain: Input → Filter → Output produces no signal type errors.
+    ///
+    /// Standard audio processing chain — no control signals involved.
+    ///
+    /// RED phase: fails because validate_signal_types() does not exist.
+    #[test]
+    fn test_audio_chain_no_e0420() {
+        use crate::node::{FilterNode, FilterMode};
+
+        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+
+        let input_idx = dag.add_node(SfgNode::Input {
+            span: SimpleSpan::from(0..5),
+        });
+        let filter_idx = dag.add_node(SfgNode::Filter(FilterNode {
+            mode: FilterMode::Lp,
+            freq_param: "cutoff".to_string(),
+            q_param: None,
+            q_literal: Some(0.7),
+            span: SimpleSpan::from(9..35),
+        }));
+        let output_idx = dag.add_node(SfgNode::Output {
+            span: SimpleSpan::from(39..45),
+        });
+
+        dag.add_edge(input_idx, filter_idx, ());
+        dag.add_edge(filter_idx, output_idx, ());
+
+        let graph = make_graph(dag, output_idx);
+
+        let mut bag = graph_validate(&graph);
+        validate_signal_types(&graph, &mut bag);
+
+        assert!(
+            !bag.has_errors(),
+            "Standard audio chain (Input → Filter → Output) must produce no E0420, \
+             got errors: {:?}",
+            bag.diagnostics()
         );
     }
 }

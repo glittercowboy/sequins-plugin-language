@@ -651,39 +651,43 @@ fn emit_float_param_construction(p: &IrParamDecl, source_file: &str) -> String {
 
 /// Emit the process function body for Phase 4 SFG-driven DSP.
 ///
-/// Walks graph.schedule_connected_nodes_indexed() in topological order and emits per-node code.
-/// Each node at position `pos` reads from predecessor's named bus (n{pos-1}_out_l/r) and
-/// writes to its own named bus (n{pos}_out_l/r). This replaces the single signal_l/signal_r
-/// bus and allows multiple instances of the same node type without variable name collision.
+/// Walks graph.schedule_connected_with_idx() in topological order and emits per-node code.
+/// Each node at position `pos` reads from predecessor's named bus (n{pred_pos}_out_l/r) and
+/// writes to its own named bus (n{pos}_out_l/r). Predecessor positions are resolved via the
+/// node_to_position() map — not assumed to be pos-1. This is the Phase 7 generalization
+/// that correctly handles parallel routing (Mix, Add, Multiply nodes with multi-predecessor edges).
 ///
 /// Named bus pattern:
 /// - Input (pos=0): `let n0_out_l = *out_l; let n0_out_r = *out_r;` (immutable)
-/// - DSP nodes (pos=N): read n{N-1}_out_l, write `let n{N}_out_l = ...;`
-/// - Output (pos=last): `*out_l = n{last-1}_out_l;` (predecessor's output)
+/// - DSP nodes (pos=N): read n{pred_pos}_out_l, write `let n{N}_out_l = ...;`
+/// - Output (pos=last): `*out_l = n{pred_pos}_out_l;` (predecessor's output via map)
+/// - Mix: `a*(1-amount) + b*amount` using a_pos and b_pos from predecessor map
+/// - Add: `a + b` using a_pos and b_pos from predecessor map
+/// - Multiply: `signal * param_value` or `signal * mod_signal` from predecessor map
 ///
 /// State field references use position-indexed names (n{pos}_biquad_x1_l, etc.) to match
 /// the struct fields emitted by emit_plugin_phase4(). This ensures no collision when the
 /// same node type (e.g., two filters) appears in one process block.
-///
-/// # Linear path assumption
-/// In Phase 6 (single linear path only), the predecessor of node at position pos is always
-/// at pos-1. Phase 7 will generalize this for parallel routing.
 pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
-    // Use schedule_connected_nodes_indexed() to get (pos, node) pairs.
-    // This skips synthetic placeholder nodes (unconnected gain nodes from lower_with_process).
-    let indexed_nodes = graph.schedule_connected_nodes_indexed();
-    let node_count = indexed_nodes.len();
+    // Use schedule_connected_with_idx() to get (pos, NodeIndex, node) triples.
+    // This gives access to NodeIndex for predecessor lookups via graph.predecessors().
+    // Skips synthetic placeholder nodes (unconnected gain nodes from lower_with_process).
+    let indexed_nodes = graph.schedule_connected_with_idx();
+
+    // Build NodeIndex → schedule position map for predecessor lookups.
+    // Mix/Add/Multiply codegen needs to look up predecessor positions by NodeIndex.
+    let idx_to_pos = graph.node_to_position();
 
     // Always wrap in per-sample buffer iteration.
     //
     // In-place stereo processing pattern (nih-plug):
     //   1. Get mutable references to L and R channel samples via into_iter()
     //   2. Input node reads from buffer refs into n0_out_l/r (immutable let bindings)
-    //   3. Each DSP node reads n{pos-1}_out_l/r and writes n{pos}_out_l/r
+    //   3. Each DSP node reads predecessor's n{pred_pos}_out_l/r, writes n{pos}_out_l/r
     //   4. Output node writes the predecessor's output back to the buffer refs
     //
     // Named buses replace the single signal_l/signal_r to support multiple instances
-    // of the same node type (e.g., two biquad filters) in one process block.
+    // of the same node type (e.g., two biquad filters) and parallel routing.
     let mut body_lines: Vec<String> = vec![
         "for channel_samples in buffer.iter_samples() {".to_string(),
         "    let mut ch_iter = channel_samples.into_iter();".to_string(),
@@ -691,7 +695,7 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
         "    let out_r = ch_iter.next().unwrap();".to_string(),
     ];
 
-    for (pos, node) in &indexed_nodes {
+    for (pos, node_idx, node) in &indexed_nodes {
         let pos = *pos;
         match node {
             SfgNode::Input { .. } => {
@@ -705,26 +709,30 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
             }
             SfgNode::Gain(g) => {
                 let param = &g.param_name;
+                // Resolve predecessor position via map (handles any graph topology).
+                let preds = graph.predecessors(*node_idx);
                 body_lines.push(format!(
                     "    // GENERATED: gain from parameter '{param}'"
                 ));
                 body_lines.push(format!(
                     "    let {param}_val = self.params.{param}.smoothed.next();"
                 ));
-                if pos == 0 {
-                    // Gain at pos=0: no predecessor — read directly from buffer refs.
+                if preds.is_empty() || pos == 0 {
+                    // Gain at pos=0 or no predecessor: read directly from buffer refs.
                     // This occurs in lower_gain_only() graphs (params block, no process block).
                     body_lines.push(format!("    let n{pos}_out_l = *out_l * {param}_val;"));
                     body_lines.push(format!("    let n{pos}_out_r = *out_r * {param}_val;"));
                 } else {
-                    let pred = pos - 1;
-                    body_lines.push(format!("    let n{pos}_out_l = n{pred}_out_l * {param}_val;"));
-                    body_lines.push(format!("    let n{pos}_out_r = n{pred}_out_r * {param}_val;"));
+                    let pred_pos = idx_to_pos[&preds[0]];
+                    body_lines.push(format!("    let n{pos}_out_l = n{pred_pos}_out_l * {param}_val;"));
+                    body_lines.push(format!("    let n{pos}_out_r = n{pred_pos}_out_r * {param}_val;"));
                 }
             }
             SfgNode::Filter(f) => {
                 let freq_param = &f.freq_param;
-                let pred = pos - 1;
+                // Resolve predecessor position via map.
+                let preds = graph.predecessors(*node_idx);
+                let pred_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
                 let q_expr = match (f.q_param.as_deref(), f.q_literal) {
                     (Some(qp), _) => format!("self.params.{qp}.smoothed.next()"),
                     (None, Some(ql)) => format!("{:.6}f32", ql),
@@ -750,13 +758,15 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push("    let filter_cos = filter_omega.cos();".to_string());
                 body_lines.push("    let filter_alpha = filter_sin / (2.0 * filter_q);".to_string());
                 body_lines.push(emit_biquad_coefficients(f.mode.clone()));
-                body_lines.push(emit_biquad_apply_indexed("l", pos, pred));
-                body_lines.push(emit_biquad_apply_indexed("r", pos, pred));
+                body_lines.push(emit_biquad_apply_indexed("l", pos, pred_pos));
+                body_lines.push(emit_biquad_apply_indexed("r", pos, pred_pos));
             }
             SfgNode::Delay(d) => {
                 let time_param = &d.time_param;
                 let fb_param = &d.feedback_param;
-                let pred = pos - 1;
+                // Resolve predecessor position via map.
+                let preds = graph.predecessors(*node_idx);
+                let pred_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
                 body_lines.push(format!(
                     "    // GENERATED: delay node n{pos} with feedback — time={time_param}, feedback={fb_param}"
                 ));
@@ -768,8 +778,8 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 ));
                 body_lines.push(format!("    let delayed_l = self.n{pos}_delay_buf_l[self.n{pos}_delay_pos];"));
                 body_lines.push(format!("    let delayed_r = self.n{pos}_delay_buf_r[self.n{pos}_delay_pos];"));
-                body_lines.push(format!("    self.n{pos}_delay_buf_l[self.n{pos}_delay_pos] = n{pred}_out_l + delayed_l * delay_feedback;"));
-                body_lines.push(format!("    self.n{pos}_delay_buf_r[self.n{pos}_delay_pos] = n{pred}_out_r + delayed_r * delay_feedback;"));
+                body_lines.push(format!("    self.n{pos}_delay_buf_l[self.n{pos}_delay_pos] = n{pred_pos}_out_l + delayed_l * delay_feedback;"));
+                body_lines.push(format!("    self.n{pos}_delay_buf_r[self.n{pos}_delay_pos] = n{pred_pos}_out_r + delayed_r * delay_feedback;"));
                 body_lines.push(format!("    self.n{pos}_delay_pos = (self.n{pos}_delay_pos + 1) % delay_samples.max(1);"));
                 body_lines.push(format!("    let n{pos}_out_l = delayed_l;"));
                 body_lines.push(format!("    let n{pos}_out_r = delayed_r;"));
@@ -800,7 +810,9 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 let decay_p = &e.decay_param;
                 let sustain_p = &e.sustain_param;
                 let release_p = &e.release_param;
-                let pred = pos - 1;
+                // Resolve predecessor position via map.
+                let preds = graph.predecessors(*node_idx);
+                let pred_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
                 body_lines.push(format!(
                     "    // GENERATED: ADSR envelope node n{pos} — attack={attack_p} decay={decay_p} sustain={sustain_p} release={release_p}"
                 ));
@@ -827,40 +839,118 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push(format!(
                     "    let env_out = Self::run_adsr(gate, env_attack, env_decay, env_sustain, env_release, sample_rate, &mut self.n{pos}_env_state, &mut self.n{pos}_env_level, &mut self.n{pos}_env_release_level);"
                 ));
-                body_lines.push(format!("    let n{pos}_out_l = n{pred}_out_l * env_out;"));
-                body_lines.push(format!("    let n{pos}_out_r = n{pred}_out_r * env_out;"));
+                body_lines.push(format!("    let n{pos}_out_l = n{pred_pos}_out_l * env_out;"));
+                body_lines.push(format!("    let n{pos}_out_r = n{pred_pos}_out_r * env_out;"));
             }
             SfgNode::Output { .. } => {
                 // Output node writes predecessor's output back to the buffer.
-                // NOTE: single signal path assumed — Phase 7 generalizes this for parallel routing.
+                // Uses actual predecessor lookup via idx_to_pos — no pos-1 assumption.
+                // This is the Phase 7 generalization that handles parallel routing.
                 body_lines.push("    // GENERATED: write processed stereo signal back to buffer".to_string());
-                body_lines.push("    // NOTE: single signal path assumed -- Phase 7 generalizes this".to_string());
-                if pos == 0 {
+                let preds = graph.predecessors(*node_idx);
+                if preds.is_empty() || pos == 0 {
                     // Degenerate graph: only an Output node — write buffer back unchanged.
                     body_lines.push("    *out_l = *out_l;".to_string());
                     body_lines.push("    *out_r = *out_r;".to_string());
                 } else {
-                    let pred = pos - 1;
-                    body_lines.push(format!("    *out_l = n{pred}_out_l;"));
-                    body_lines.push(format!("    *out_r = n{pred}_out_r;"));
+                    let pred_pos = idx_to_pos[&preds[0]];
+                    body_lines.push(format!("    *out_l = n{pred_pos}_out_l;"));
+                    body_lines.push(format!("    *out_r = n{pred_pos}_out_r;"));
                 }
             }
-            // Phase 7 signal math nodes — codegen implemented in Plan 07-03.
-            // These produce placeholder pass-through output until Plan 03 lands.
-            SfgNode::Mix { .. } | SfgNode::Add { .. } | SfgNode::Multiply { .. } => {
+            // Phase 7: Mix node — crossfade between two parallel paths.
+            // Computes: a*(1-amount) + b*amount where a and b are predecessor signals.
+            SfgNode::Mix { amount_param, .. } => {
+                let preds = graph.predecessors(*node_idx);
+                // Mix has exactly 2 predecessor edges (a signal and b signal).
+                // Predecessor order matches the edge insertion order in lower.rs.
+                let (a_pos, b_pos) = if preds.len() >= 2 {
+                    (idx_to_pos[&preds[0]], idx_to_pos[&preds[1]])
+                } else if preds.len() == 1 {
+                    let p = idx_to_pos[&preds[0]];
+                    (p, p)
+                } else {
+                    (pos.saturating_sub(1), pos.saturating_sub(1))
+                };
                 body_lines.push(format!(
-                    "    // TODO(07-03): {} node n{pos} — codegen in Plan 07-03",
-                    node.label()
+                    "    // GENERATED: mix node n{pos} — crossfade n{a_pos} + n{b_pos} by {amount_param}"
                 ));
-                // Pass-through: emit n{pos}_out_l/r as zero until Plan 03 codegen lands.
-                body_lines.push(format!("    let n{pos}_out_l = 0.0f32;"));
-                body_lines.push(format!("    let n{pos}_out_r = 0.0f32;"));
+                body_lines.push(format!(
+                    "    let mix_amount = self.params.{amount_param}.smoothed.next();"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_out_l = n{a_pos}_out_l * (1.0 - mix_amount) + n{b_pos}_out_l * mix_amount;"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_out_r = n{a_pos}_out_r * (1.0 - mix_amount) + n{b_pos}_out_r * mix_amount;"
+                ));
+            }
+            // Phase 7: Add node — sum two parallel signal paths.
+            // Computes: out = a + b (sample-by-sample).
+            SfgNode::Add { .. } => {
+                let preds = graph.predecessors(*node_idx);
+                let (a_pos, b_pos) = if preds.len() >= 2 {
+                    (idx_to_pos[&preds[0]], idx_to_pos[&preds[1]])
+                } else if preds.len() == 1 {
+                    let p = idx_to_pos[&preds[0]];
+                    (p, p)
+                } else {
+                    (pos.saturating_sub(1), pos.saturating_sub(1))
+                };
+                body_lines.push(format!(
+                    "    // GENERATED: add node n{pos} — sum n{a_pos} + n{b_pos}"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_out_l = n{a_pos}_out_l + n{b_pos}_out_l;"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_out_r = n{a_pos}_out_r + n{b_pos}_out_r;"
+                ));
+            }
+            // Phase 7: Multiply node — modulate signal by a parameter or another signal.
+            // If modulator_param is Some: out = signal * param_value (single predecessor).
+            // If modulator_param is None: out = signal * mod_signal (two predecessors).
+            SfgNode::Multiply { modulator_param, .. } => {
+                let preds = graph.predecessors(*node_idx);
+                if let Some(param_name) = modulator_param {
+                    // Parameter-driven modulator: single predecessor (signal bus).
+                    let sig_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
+                    body_lines.push(format!(
+                        "    // GENERATED: multiply node n{pos} — n{sig_pos} * param {param_name}"
+                    ));
+                    body_lines.push(format!(
+                        "    let mod_val = self.params.{param_name}.smoothed.next();"
+                    ));
+                    body_lines.push(format!(
+                        "    let n{pos}_out_l = n{sig_pos}_out_l * mod_val;"
+                    ));
+                    body_lines.push(format!(
+                        "    let n{pos}_out_r = n{sig_pos}_out_r * mod_val;"
+                    ));
+                } else {
+                    // Signal-bus modulator: two predecessors (signal and modulator buses).
+                    let (sig_pos, mod_pos) = if preds.len() >= 2 {
+                        (idx_to_pos[&preds[0]], idx_to_pos[&preds[1]])
+                    } else if preds.len() == 1 {
+                        let p = idx_to_pos[&preds[0]];
+                        (p, p)
+                    } else {
+                        (pos.saturating_sub(1), pos.saturating_sub(1))
+                    };
+                    body_lines.push(format!(
+                        "    // GENERATED: multiply node n{pos} — n{sig_pos} * n{mod_pos}"
+                    ));
+                    body_lines.push(format!(
+                        "    let n{pos}_out_l = n{sig_pos}_out_l * n{mod_pos}_out_l;"
+                    ));
+                    body_lines.push(format!(
+                        "    let n{pos}_out_r = n{sig_pos}_out_r * n{mod_pos}_out_r;"
+                    ));
+                }
             }
         }
     }
 
-    // Ensure the for loop closes (node_count check prevents empty body edge cases)
-    let _ = node_count;
     body_lines.push("}".to_string());
     body_lines.join("\n")
 }

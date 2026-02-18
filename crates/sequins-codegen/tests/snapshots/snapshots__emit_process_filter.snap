@@ -26,7 +26,6 @@ for channel_samples in buffer.iter_samples() {
     self.n1_biquad_y2_r = self.n1_biquad_y1_r; self.n1_biquad_y1_r = y_r;
     let n1_out_r = y_r;
     // GENERATED: write processed stereo signal back to buffer
-    // NOTE: single signal path assumed -- Phase 7 generalizes this
     *out_l = n1_out_l;
     *out_r = n1_out_r;
 }

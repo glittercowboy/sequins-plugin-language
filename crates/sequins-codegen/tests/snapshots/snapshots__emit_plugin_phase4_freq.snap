@@ -107,7 +107,6 @@ impl Plugin for FilterPlugin {
     let n0_out_l = *out_l * gain_val;
     let n0_out_r = *out_r * gain_val;
     // GENERATED: write processed stereo signal back to buffer
-    // NOTE: single signal path assumed -- Phase 7 generalizes this
     *out_l = n0_out_l;
     *out_r = n0_out_r;
 }
