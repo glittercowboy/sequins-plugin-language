@@ -99,7 +99,10 @@ Plans:
   2. CLAP preset save and recall round-trips correctly in Bitwig or Reaper (parameter values survive a session reload)
   3. AUv2 preset save and recall round-trips correctly in Logic Pro
   4. All snapshot diffs from v1.1 phases have been individually reviewed and accepted — no batch-accepted diffs remain
-**Plans**: TBD
+**Plans:** 2 plans
+Plans:
+- [ ] 10-01-PLAN.md — Snapshot audit + reference plugin fixture + codegen snapshot
+- [ ] 10-02-PLAN.md — DAW build (AU + CLAP) + auval + Lex verification + preset round-trip
 
 ## Progress
 
@@ -114,4 +117,4 @@ Plans:
 | 7. Parallel Routing and Signal Math | v1.1 | 0/4 | Planned | - |
 | 8. Feedback Mechanism | v1.1 | 0/? | Not started | - |
 | 9. DSP Primitives, raw_dsp, RT-Safety, AU, Latency | v1.1 | 0/? | Not started | - |
-| 10. Regression Hardening and Reference Plugin | v1.1 | 0/? | Not started | - |
+| 10. Regression Hardening and Reference Plugin | v1.1 | 0/2 | Planned | - |
