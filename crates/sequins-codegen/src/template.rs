@@ -29,11 +29,17 @@ const NIH_PLUG_REV: &str = "28b149ec4d62757d0b448809148a0c3ca6e09a95";
 ///   - cdylib crate type (required for VST3 .dylib loading)
 ///   - xtask workspace member
 ///   - nih_plug git dependency pinned to a known-good rev
-pub fn cargo_toml(crate_name: &str) -> String {
+///   - When `au` is true: clap-wrapper dependency with auv2 feature (FMT-02)
+pub fn cargo_toml(crate_name: &str, au: bool) -> String {
     // The plugin package lives at the workspace root, so it is implicitly included
     // as a workspace member — do NOT list it in [workspace] members. Listing the
     // root package as a member path causes Cargo to look for a subdirectory with
     // that name, which does not exist. Only non-root members (xtask) are listed.
+    let au_dep = if au {
+        "\nclap-wrapper = { version = \"0.2.1\", features = [\"auv2\"] }"
+    } else {
+        ""
+    };
     formatdoc! {r#"
         [workspace]
         members = ["xtask"]
@@ -48,10 +54,11 @@ pub fn cargo_toml(crate_name: &str) -> String {
         crate-type = ["cdylib"]
 
         [dependencies]
-        nih_plug = {{ git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }}
+        nih_plug = {{ git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }}{au_dep}
     "#,
         crate_name = crate_name,
         rev = NIH_PLUG_REV,
+        au_dep = au_dep,
     }
 }
 

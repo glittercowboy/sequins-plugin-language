@@ -27,6 +27,7 @@ use sequins_types::check;
 /// - `sqns_path` — path to the .sqns source file
 /// - `verbose`   — emit stage-by-stage progress lines to stderr
 /// - `debug`     — inherit cargo stdout/stderr instead of capturing
+/// - `au`        — also build an AUv2 .component bundle (macOS only, FMT-02)
 ///
 /// On success: prints `✓ Built {PluginName}.vst3 ({elapsed:.1}s)` to stdout.
 /// On failure: prints Sequins-level error to stderr and returns Err.
@@ -34,6 +35,7 @@ pub fn run_build(
     sqns_path: &Path,
     verbose: bool,
     debug: bool,
+    au: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let start = Instant::now();
 
@@ -140,7 +142,7 @@ pub fn run_build(
         eprintln!("[sequins] Writing generated project to {}...", gen_dir.display());
     }
 
-    sequins_codegen::write_project(&graph, &gen_dir)?;
+    sequins_codegen::write_project_au(&graph, &gen_dir, au)?;
 
     // ------------------------------------------------------------------ //
     // Step 5: rustfmt the generated lib.rs                                //
@@ -259,6 +261,111 @@ pub fn run_build(
     }
 
     // ------------------------------------------------------------------ //
+    // Step 7b: AU bundle construction (--au only, FMT-02)                 //
+    // ------------------------------------------------------------------ //
+    // Constructs {PluginName}.component/Contents/{Info.plist,MacOS/{binary}}
+    // from the compiled dylib. Requires clap-wrapper AUv2 export in the binary.
+    let au_bundle_name = format!("{plugin_name}.component");
+    if au {
+        if verbose {
+            eprintln!("[sequins] Constructing AU component bundle...");
+        }
+
+        let au_bundle_dst = build_dir.join(&au_bundle_name);
+        if au_bundle_dst.exists() {
+            fs::remove_dir_all(&au_bundle_dst)?;
+        }
+
+        let au_contents = au_bundle_dst.join("Contents");
+        let au_macos = au_contents.join("MacOS");
+        let au_resources = au_contents.join("Resources");
+        fs::create_dir_all(&au_macos)?;
+        fs::create_dir_all(&au_resources)?;
+
+        // Copy dylib as the bundle executable (strip lib prefix and .dylib extension).
+        let dylib_name = format!("lib{crate_name}.dylib");
+        let dylib_src = gen_dir.join("target").join("release").join(&dylib_name);
+        if !dylib_src.exists() {
+            return Err(format!(
+                "Expected dylib at '{}' but not found. Ensure cargo build --release succeeded.",
+                dylib_src.display()
+            ).into());
+        }
+        fs::copy(&dylib_src, au_macos.join(&plugin_name))?;
+
+        // Generate Info.plist with AudioComponents dict.
+        // subtype: first 4 chars of plugin name, right-padded with spaces.
+        let subtype: String = {
+            let chars: Vec<char> = plugin_name.chars().take(4).collect();
+            let mut s = String::with_capacity(4);
+            for c in &chars { s.push(*c); }
+            while s.len() < 4 { s.push(' '); }
+            s
+        };
+        let info_plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>English</string>
+    <key>CFBundleExecutable</key>
+    <string>{plugin_name}</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.sequins.{crate_name}.audiounit</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>{plugin_name}</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1.0.0</string>
+    <key>AudioComponents</key>
+    <array>
+        <dict>
+            <key>name</key>
+            <string>Sequins: {plugin_name}</string>
+            <key>description</key>
+            <string>{plugin_name} Audio Unit</string>
+            <key>manufacturer</key>
+            <string>Seqn</string>
+            <key>type</key>
+            <string>aufx</string>
+            <key>subtype</key>
+            <string>{subtype}</string>
+            <key>version</key>
+            <integer>65536</integer>
+            <key>factoryFunction</key>
+            <string>GetPluginFactoryAUV2</string>
+            <key>sandboxSafe</key>
+            <true/>
+        </dict>
+    </array>
+</dict>
+</plist>"#,
+            plugin_name = plugin_name,
+            crate_name = crate_name,
+            subtype = subtype,
+        );
+        fs::write(au_contents.join("Info.plist"), info_plist)?;
+
+        // Ad-hoc codesign the .component bundle.
+        let _ = Command::new("codesign")
+            .args(["-f", "-s", "-"])
+            .arg(&au_bundle_dst)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+
+        if verbose {
+            eprintln!("[sequins] AU bundle: {}", au_bundle_dst.display());
+        }
+    }
+
+    // ------------------------------------------------------------------ //
     // Step 8: Ad-hoc codesign                                             //
     // ------------------------------------------------------------------ //
     // `codesign -f -s -` applies an ad-hoc signature to the .vst3 directory.
@@ -306,10 +413,14 @@ pub fn run_build(
     // ------------------------------------------------------------------ //
     let elapsed = start.elapsed().as_secs_f64();
     let clap_bundle_dst = build_dir.join(&clap_bundle_name);
-    if clap_bundle_dst.exists() {
-        println!("✓ Built {bundle_name} + {clap_bundle_name} ({elapsed:.1}s)");
-    } else {
-        println!("✓ Built {bundle_name} ({elapsed:.1}s)");
+    let au_bundle_dst = build_dir.join(&au_bundle_name);
+    let has_clap = clap_bundle_dst.exists();
+    let has_au = au && au_bundle_dst.exists();
+    match (has_clap, has_au) {
+        (true, true) => println!("✓ Built {bundle_name} + {clap_bundle_name} + {au_bundle_name} ({elapsed:.1}s)"),
+        (true, false) => println!("✓ Built {bundle_name} + {clap_bundle_name} ({elapsed:.1}s)"),
+        (false, true) => println!("✓ Built {bundle_name} + {au_bundle_name} ({elapsed:.1}s)"),
+        (false, false) => println!("✓ Built {bundle_name} ({elapsed:.1}s)"),
     }
 
     Ok(())

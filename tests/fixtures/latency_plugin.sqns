@@ -1,0 +1,22 @@
+// latency_plugin.sqns — fixture for TOOL-07 static latency declaration.
+// Verifies that `latency: 512` in the plugin block generates
+// context.set_latency_samples(512) in the plugin's initialize() method.
+
+plugin LatencyPlugin {
+    input stereo
+    output stereo
+    latency: 512
+}
+
+params {
+    param gain_level: = 1.0 [0..2]
+}
+
+process {
+    input -> gain(gain_level) -> output
+}
+
+test latency_passthrough {
+    signal impulse
+    assert signal_nonzero
+}

@@ -54,10 +54,22 @@ use crate::class_id::{class_id_literal, plugin_class_id, plugin_clap_id};
 /// - No Mutex anywhere in generated code — all state on plugin struct
 /// - VST3 class ID derived deterministically from plugin name
 pub fn emit_plugin(graph: &SfgGraph) -> String {
+    emit_plugin_with_options(graph, false)
+}
+
+/// Emit plugin source with optional AUv2 export.
+///
+/// When `au` is true, appends `clap_wrapper::export_auv2!();` after the CLAP export.
+/// This requires the generated Cargo.toml to include the clap-wrapper dependency.
+pub fn emit_plugin_au(graph: &SfgGraph, au: bool) -> String {
+    emit_plugin_with_options(graph, au)
+}
+
+fn emit_plugin_with_options(graph: &SfgGraph, au: bool) -> String {
     let name = graph.plugin_name();
     let source_file = &graph.source_file;
 
-    if graph.param_decls.is_empty() {
+    let mut output = if graph.param_decls.is_empty() {
         // Phase 3 backward-compat path: emit gain plugin
         let gain_node = &graph.gain_node;
         let param_name = &gain_node.param_name;
@@ -183,7 +195,15 @@ pub fn emit_plugin(graph: &SfgGraph) -> String {
     } else {
         // Phase 4 path: emit from param_decls and SFG schedule
         emit_plugin_phase4(graph)
+    };
+
+    // Phase 9 (FMT-02): append AUv2 export when --au is specified.
+    // clap_wrapper::export_auv2!() emits GetPluginFactoryAUV2 symbol for AU host loading.
+    if au {
+        output.push_str("\nclap_wrapper::export_auv2!();\n");
     }
+
+    output
 }
 
 /// Emit a Phase 4 plugin with user-declared params and SFG-driven process body.

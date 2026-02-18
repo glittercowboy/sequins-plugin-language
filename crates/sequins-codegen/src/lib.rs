@@ -17,7 +17,7 @@ pub mod class_id;
 pub mod emit;
 pub mod template;
 
-pub use emit::{emit_params_from_decls, emit_plugin, emit_process_from_sfg};
+pub use emit::{emit_params_from_decls, emit_plugin, emit_plugin_au, emit_process_from_sfg};
 
 use sequins_ir::SfgGraph;
 use std::fs;
@@ -49,6 +49,19 @@ use std::path::Path;
 /// may be written on failure — callers should clean up the output directory
 /// on error if idempotency is required.
 pub fn write_project(graph: &SfgGraph, output_dir: &Path) -> std::io::Result<()> {
+    write_project_with_options(graph, output_dir, false)
+}
+
+/// Write a generated Cargo project with optional AUv2 support.
+///
+/// When `au` is true:
+///   - Cargo.toml includes `clap-wrapper` dependency with `auv2` feature
+///   - lib.rs includes `clap_wrapper::export_auv2!()` after CLAP export
+pub fn write_project_au(graph: &SfgGraph, output_dir: &Path, au: bool) -> std::io::Result<()> {
+    write_project_with_options(graph, output_dir, au)
+}
+
+fn write_project_with_options(graph: &SfgGraph, output_dir: &Path, au: bool) -> std::io::Result<()> {
     let crate_name = graph.crate_name();
     // Display name is the PascalCase plugin name (e.g., "GainPlugin").
     // The bundler.toml maps this to the .vst3 bundle display name.
@@ -70,9 +83,10 @@ pub fn write_project(graph: &SfgGraph, output_dir: &Path) -> std::io::Result<()>
     )?;
 
     // Write Cargo.toml (top-level workspace + plugin crate config).
+    // When au=true, includes clap-wrapper dependency for AUv2 format output.
     fs::write(
         output_dir.join("Cargo.toml"),
-        template::cargo_toml(&crate_name),
+        template::cargo_toml(&crate_name, au),
     )?;
 
     // Write bundler.toml (maps crate name to .vst3 display name).
@@ -82,7 +96,8 @@ pub fn write_project(graph: &SfgGraph, output_dir: &Path) -> std::io::Result<()>
     )?;
 
     // Write the generated plugin source.
-    fs::write(src_dir.join("lib.rs"), emit_plugin(graph))?;
+    // When au=true, includes clap_wrapper::export_auv2!() for AUv2 format output.
+    fs::write(src_dir.join("lib.rs"), emit_plugin_au(graph, au))?;
 
     // Write xtask Cargo.toml.
     fs::write(

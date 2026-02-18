@@ -45,6 +45,9 @@ enum Commands {
         /// Show raw cargo/rustc output (for debugging Sequins bugs)
         #[arg(long)]
         debug: bool,
+        /// Also build an AUv2 .component bundle (macOS only — for Logic Pro)
+        #[arg(long)]
+        au: bool,
     },
     /// Copy a built .vst3 to ~/Library/Audio/Plug-Ins/VST3/
     Install {
@@ -69,7 +72,8 @@ fn main() {
             file,
             verbose,
             debug,
-        } => build::run_build(&file, verbose, debug),
+            au,
+        } => build::run_build(&file, verbose, debug, au),
         Commands::Install { file } => install::run_install(&file),
         Commands::Test { file, json } => test_cmd::run_test(&file, json),
     };

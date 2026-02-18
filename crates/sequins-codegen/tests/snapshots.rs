@@ -18,7 +18,7 @@
 //   - test_emit_process_filter: biquad coefficients + stereo state variables
 //   - test_no_mutex_in_generated_code: generated code never contains "Mutex"
 
-use sequins_codegen::{emit_params_from_decls, emit_plugin, emit_process_from_sfg};
+use sequins_codegen::{emit_params_from_decls, emit_plugin, emit_plugin_au, emit_process_from_sfg};
 use sequins_codegen::class_id::plugin_class_id;
 use sequins_codegen::template::{cargo_toml, bundler_toml};
 
@@ -125,8 +125,49 @@ fn test_class_id_different_names() {
 /// cdylib crate type, nih_plug dependency, xtask workspace member.
 #[test]
 fn test_cargo_toml_template() {
-    let output = cargo_toml("gainplugin");
+    let output = cargo_toml("gainplugin", false);
     insta::assert_snapshot!(output);
+}
+
+/// Snapshot the AU-enabled Cargo.toml (contains clap-wrapper dependency).
+///
+/// Phase 9 (FMT-02): when `--au` is specified, the generated Cargo.toml must include
+/// `clap-wrapper = { version = "0.2.1", features = ["auv2"] }`.
+/// Default builds must NOT include this dependency.
+#[test]
+fn test_cargo_toml_au_template() {
+    let output = cargo_toml("gainplugin", true);
+    insta::assert_snapshot!(output);
+    assert!(output.contains("clap-wrapper"), "AU Cargo.toml must contain clap-wrapper dependency");
+}
+
+/// Snapshot the AU-enabled lib.rs (contains export_auv2!() macro).
+///
+/// Phase 9 (FMT-02): when `--au` is specified, the generated lib.rs must include
+/// `clap_wrapper::export_auv2!()` after the CLAP export.
+/// Default builds must NOT include this macro.
+#[test]
+fn test_emit_plugin_au_lib_rs() {
+    let graph = make_gain_graph();
+
+    // AU-enabled: must contain export_auv2!()
+    let au_source = emit_plugin_au(&graph, true);
+    insta::assert_snapshot!("emit_plugin_au", au_source);
+    assert!(
+        au_source.contains("clap_wrapper::export_auv2!()"),
+        "AU-enabled lib.rs must contain clap_wrapper::export_auv2!()"
+    );
+    assert!(
+        au_source.contains("nih_export_clap!"),
+        "AU-enabled lib.rs must still contain nih_export_clap! (clap-wrapper requires it)"
+    );
+
+    // Default build: must NOT contain export_auv2!()
+    let default_source = emit_plugin(&graph);
+    assert!(
+        !default_source.contains("clap_wrapper::export_auv2!()"),
+        "Default lib.rs must NOT contain clap_wrapper::export_auv2!()"
+    );
 }
 
 /// Snapshot the generated bundler.toml to lock the template output.
