@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 10 — Regression Hardening and Reference Plugin
-Plan: 1 of 2 complete (10-01 done)
-Status: Plan 10-01 complete (snapshot audit + POC-02 reference plugin fixture + codegen snapshot locked)
-Last activity: 2026-02-18 — 10-01 complete (snapshot regression audit + reference plugin)
+Plan: 2 of 2 complete (10-01 + 10-02 done)
+Status: Phase 10 COMPLETE — all v1.1 phases done
+Last activity: 2026-02-18 — 10-02 complete (DAW build + auval + nih-plug fork + Lex-approved verification)
 
-**Progress bar:** Phase 10 of 10 (Phases 1-9 complete, Phase 10 in progress — 1 of 2 plans done)
+**Progress bar:** Phase 10 of 10 — ALL PHASES COMPLETE. Milestone v1.1 Ship-Ready Language is done.
 
 ## Performance Metrics
 
@@ -176,12 +176,12 @@ None.
 
 - macOS code signing on Apple Silicon: RESOLVED — ad-hoc signing confirmed working in Logic Pro. All 4 DAW checks passed.
 - chumsky 1.0-alpha stability: RESOLVED — using chumsky 0.12.0 stable (not alpha). Workspace pinned. No ongoing concern.
-- nih-plug git dependency: RESOLVED for Phase 2 — pinned to rev 28b149ec (verified). Update intentionally via template change.
-- AUv2 bundling end-to-end: ACTIVE — clap-wrapper-rs 0.2.1 behavior in Logic Pro not yet hands-on validated. Spike early in Phase 9.
+- nih-plug git dependency: RESOLVED — switched to fork glittercowboy/nih-plug@fe4ad2b (fixes state UI refresh). Based on upstream 28b149ec.
+- AUv2 bundling end-to-end: RESOLVED — clap-wrapper-rs 0.2.1 confirmed working. auval passes, Logic Pro loads plugin, preset round-trips correctly.
 - rand 0.9 SmallRng RT-safety: RESOLVED — SmallRng::seed_from_u64 is stack-allocated, confirmed working in noise generator codegen (Phase 9-04).
 
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 10-01-PLAN.md (snapshot audit + POC-02 reference plugin fixture + codegen snapshot locked)
-Resume file: .planning/phases/10-*/10-02-PLAN.md (Plan 10-02: DAW validation next)
+Stopped at: Phase 10 complete. Milestone v1.1 Ship-Ready Language fully executed.
+Resume file: N/A — all phases complete. Next: /gsd:complete-milestone or /gsd:new-milestone
