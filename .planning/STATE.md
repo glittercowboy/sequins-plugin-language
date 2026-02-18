@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 8 — Feedback Mechanism
-Plan: 2 of 3 complete (08-01, 08-02 done)
-Status: Phase 8 in progress — Plan 3 next
-Last activity: 2026-02-17 — 08-02 complete (feedback codegen + DC blocker IIR + sample-major simulation + feedback_delay.sqns fixture — ROUTE-05 satisfied)
+Plan: 3 of 3 complete (08-01, 08-02, 08-03 done)
+Status: Phase 8 complete — Phase 9 next
+Last activity: 2026-02-18 — 08-03 complete (Severity::Warning + validate_dc_blocker() COMP-01 auto-insertion + W0001 warning — COMP-01 satisfied)
 
 **Progress bar:** Phase 7 of 10 (Phases 1-6 complete, Phases 7-10 pending)
 
@@ -46,6 +46,7 @@ Last activity: 2026-02-17 — 08-02 complete (feedback codegen + DC blocker IIR 
 | Phase 07 P03 | 10 | 2 tasks | 11 files |
 | Phase 08-feedback-mechanism P01 | 8 | 2 tasks | 7 files |
 | Phase 08-feedback-mechanism P02 | 35 | 2 tasks | 12 files |
+| Phase 08-feedback-mechanism P03 | 6 | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -141,6 +142,9 @@ Recent decisions affecting current work:
 - [Phase 08-02]: Feedback write-back emitted at END of sample loop (after all DSP nodes) — ensures source node output computed before feedback state update; this is the ROUTE-05 1-sample-delay guarantee
 - [Phase 08-02]: Token::Feedback conflicts with named arg key in delay(feedback: param) — fixed by accepting Token::Feedback in named_arg_key choice() parser
 - [Phase 08-02]: Sample-major loop (outer=sample, inner=nodes) activated only when Feedback nodes present — simulate_node_major() (existing behavior) unchanged for non-feedback graphs
+- [Phase 08-03]: Phase 1 "Severity::Error only" decision overridden per COMP-01 — warnings are a first-class requirement for DC blocker auto-insertion; W-prefix codes (W0001) distinguished from E-prefix errors
+- [Phase 08-03]: validate_dc_blocker() takes &mut SfgGraph — runs after error validation passes to mutate only structurally-valid graphs; path_has_dc_blocker() uses BFS on Signal-edge successors (outgoing) from Feedback node
+- [Phase 08-03]: W0001 warning emitted once per Feedback node lacking downstream DcBlocker; explicit dc_blocker in source suppresses warning
 
 ### v1.1 Architecture Decisions
 
@@ -169,6 +173,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-02-17
-Stopped at: Completed 08-02-PLAN.md (feedback codegen + DC blocker IIR + sample-major simulation — ROUTE-05 satisfied) — Phase 8 Plan 2 of 3
-Resume file: .planning/phases/08-feedback-mechanism/08-03-PLAN.md (Phase 8 Plan 3 next)
+Last session: 2026-02-18
+Stopped at: Completed 08-03-PLAN.md (Severity::Warning + validate_dc_blocker() COMP-01 auto-insertion + W0001 — COMP-01 satisfied) — Phase 8 complete (3 of 3 plans done)
+Resume file: .planning/phases/09-*/09-01-PLAN.md (Phase 9 next)
