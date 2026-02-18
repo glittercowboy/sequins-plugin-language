@@ -1,0 +1,22 @@
+// control_to_output.sqns — fixture triggering E0420 (TYPE-02).
+//
+// Routing an oscillator directly to output is a common mistake when building
+// LFO plugins. The LFO signal is a control signal (-1..1 at low frequency),
+// not an audio signal. This fixture proves that validate_signal_types() catches
+// this and emits E0420 with a fix hint pointing to multiply().
+//
+// Expected error: E0420 — "control signal cannot be routed directly to audio output"
+// Expected hint:  "Use multiply(input, lfo_signal) to modulate audio..."
+
+plugin LfoOutput {
+    input stereo
+    output stereo
+}
+
+params {
+    param rate: Hz = 2 [0.1..20]
+}
+
+process {
+    osc sine(freq: rate) -> output
+}
