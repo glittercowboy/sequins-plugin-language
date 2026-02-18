@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 7 — Parallel Routing and Signal Math
-Plan: 4 of 4 complete (07-01 done, 07-02 done, 07-03 done, 07-04 done)
-Status: Phase 7 complete — Phase 8 next
-Last activity: 2026-02-18 — 07-04 complete (signal type enforcement: SignalType enum, validate_signal_types(), E0420, control_to_output.sqns fixture)
+Plan: 3 of 4 complete (07-01 done, 07-02 done, 07-03 done)
+Status: Phase 7 in progress — Plan 4 next
+Last activity: 2026-02-18 — 07-03 complete (signal math codegen: Mix/Add/Multiply with predecessor position map + parallel_filter.sqns fixture ROUTE-01-04 + LANG-09)
 
 **Progress bar:** Phase 7 of 10 (Phases 1-6 complete, Phases 7-10 pending)
 
@@ -43,6 +43,7 @@ Last activity: 2026-02-18 — 07-04 complete (signal type enforcement: SignalTyp
 | Phase 07 P01 | 7 | 2 tasks | 10 files |
 | Phase 07 P02 | 11 | 2 tasks | 8 files |
 | Phase 07 P04 | 6 | 2 tasks | 5 files |
+| Phase 07 P03 | 10 | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -131,6 +132,9 @@ Recent decisions affecting current work:
 - [Phase 07]: validate_signal_types() takes &mut DiagnosticBag — accumulates E0420 alongside E0500 in same bag for unified error rendering
 - [Phase 07]: SignalType enum defined locally in validate.rs — avoids cross-crate coupling; only validation code needs it
 - [Phase 07]: Multiply output classified as Audio regardless of modulator type — audio * control = audio (semantically correct for LFO modulation)
+- [Phase 07-03]: predecessors() reversed to FIFO order — petgraph StableDiGraph edges_directed(Incoming) is LIFO; preds.reverse() ensures preds[0]=a for mix(a,b,amount) semantics
+- [Phase 07-03]: Mix/Add/Multiply handled in simulate() before process_node() — need individual predecessor signals for correct crossfade/add/multiply semantics; process_node() API unchanged
+- [Phase 07-03]: emit_process_from_sfg() uses schedule_connected_with_idx() loop — provides NodeIndex for predecessors() calls on all nodes; idx_to_pos map replaces pos-1 assumption for Output and all other nodes
 
 ### v1.1 Architecture Decisions
 
@@ -160,5 +164,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 07-04-PLAN.md (signal type enforcement: validate_signal_types, E0420, control_to_output fixture) — Phase 7 all 4 plans complete
-Resume file: Phase 8 — next phase (feedback/delay lines)
+Stopped at: Completed 07-03-PLAN.md (signal math codegen: Mix/Add/Multiply with predecessor position map + parallel_filter.sqns fixture ROUTE-01-04 + LANG-09) — Phase 7 Plan 3 of 4
+Resume file: .planning/phases/07-parallel-routing-and-signal-math/07-04-PLAN.md (Phase 7 next)
