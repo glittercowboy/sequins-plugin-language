@@ -1,0 +1,22 @@
+plugin LfoTremolo {
+    input stereo
+    output stereo
+}
+
+params {
+    param rate: Hz = 5 [0.1..20]
+    param depth: = 0.5 [0..1]
+    param gain: db = 0 [0..12]
+}
+
+process {
+    let lfo_signal = lfo sine(rate: rate, depth: depth)
+    let dry = input -> gain(gain)
+    multiply(dry, lfo_signal) -> output
+}
+
+test tremolo_basic {
+    signal impulse
+    assert signal_nonzero
+    assert no_denormals
+}

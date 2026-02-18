@@ -54,6 +54,7 @@ fn node_signal_type(node: &SfgNode) -> SignalType {
     match node {
         SfgNode::Oscillator(_) => SignalType::Control,
         SfgNode::Envelope(_) => SignalType::Control,
+        SfgNode::Lfo(_) => SignalType::Control,
         _ => SignalType::Audio,
     }
 }
@@ -470,6 +471,7 @@ mod tests {
             source_file: "gain.sqns".to_string(),
             gain_node,
             param_decls: vec![],
+            latency: None,
             dag,
             gain_idx,
             output_idx,
@@ -553,6 +555,7 @@ mod tests {
             source_file: "test.sqns".to_string(),
             gain_node,
             param_decls: vec![],
+            latency: None,
             dag,
             gain_idx,
             output_idx,
@@ -787,6 +790,7 @@ mod tests {
             source_file: "test.sqns".to_string(),
             gain_node,
             param_decls: vec![],
+            latency: None,
             dag,
             gain_idx: input_idx,
             output_idx,
@@ -835,6 +839,7 @@ mod tests {
             source_file: "test.sqns".to_string(),
             gain_node,
             param_decls: vec![],
+            latency: None,
             dag,
             gain_idx,
             output_idx,

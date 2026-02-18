@@ -315,6 +315,15 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
                 state_defaults.push_str(&format!("            n{pos}_dcblock_y1_r: 0.0,\n"));
                 state_defaults.push_str(&format!("            n{pos}_dcblock_coeff: 0.0,\n"));
             }
+            // Phase 9: LFO node — phase accumulator for low-frequency oscillator.
+            // Rate clamped to 100 Hz at codegen. Output is a control signal (not audio).
+            SfgNode::Lfo(_) => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: LFO phase accumulator for node n{pos} (0.0..1.0, rate clamped to 100 Hz)\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_lfo_phase: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_lfo_phase: 0.0,\n"));
+            }
             // Input, Output, Gain, Mix, Add, Multiply — no persistent state fields
             _ => {}
         }
@@ -324,6 +333,14 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     // Each DcBlocker node gets a sample-rate-derived coefficient (not hardcoded).
     // This is a locked architectural decision: coeff = 1.0 - (2*PI*5/sample_rate).
     let mut initialize_extra = String::new();
+
+    // Phase 9 (TOOL-07): static latency declaration — emit set_latency_samples() in initialize().
+    if let Some(latency_samples) = graph.latency {
+        initialize_extra.push_str(&format!(
+            "// GENERATED: static latency declaration (TOOL-07) — DAW delay compensation\n                _context.set_latency_samples({latency_samples});\n                "
+        ));
+    }
+
     for (pos, node) in &indexed_nodes {
         if let SfgNode::DcBlocker { .. } = node {
             initialize_extra.push_str(&format!(
@@ -975,6 +992,39 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 ));
                 body_lines.push(format!("    self.n{pos}_dcblock_x1_r = n{pred_pos}_out_r;"));
                 body_lines.push(format!("    self.n{pos}_dcblock_y1_r = n{pos}_out_r;"));
+            }
+            // Phase 9: LFO node — low-frequency oscillator for modulation (DSP-06).
+            // Rate clamped to 100 Hz. Output is a control signal (same value for L and R).
+            // Uses phase accumulator pattern identical to Oscillator but with rate clamp.
+            SfgNode::Lfo(lfo) => {
+                let rate_param = &lfo.rate_param;
+                let depth_param = &lfo.depth_param;
+                let wave_expr = match lfo.waveform {
+                    Waveform::Sine => format!("(self.n{pos}_lfo_phase * 2.0 * std::f32::consts::PI).sin()"),
+                    Waveform::Saw => format!("(self.n{pos}_lfo_phase * 2.0 - 1.0)"),
+                    Waveform::Square => format!("if self.n{pos}_lfo_phase < 0.5 {{ 1.0f32 }} else {{ -1.0f32 }}"),
+                    Waveform::Triangle => format!("(4.0 * (self.n{pos}_lfo_phase - (self.n{pos}_lfo_phase + 0.5).floor() + 0.5).abs() - 1.0)"),
+                };
+                body_lines.push(format!(
+                    "    // GENERATED: LFO node n{pos} — {:?} waveform, rate={rate_param} (clamped 100 Hz), depth={depth_param}",
+                    lfo.waveform
+                ));
+                body_lines.push(format!(
+                    "    let lfo_rate = self.params.{rate_param}.smoothed.next().min(100.0f32);"
+                ));
+                body_lines.push(format!(
+                    "    let lfo_depth = self.params.{depth_param}.smoothed.next();"
+                ));
+                body_lines.push(format!("    let lfo_raw = {wave_expr};"));
+                body_lines.push(format!("    self.n{pos}_lfo_phase += lfo_rate / sample_rate;"));
+                body_lines.push(format!("    self.n{pos}_lfo_phase -= self.n{pos}_lfo_phase.floor();"));
+                // LFO output: bipolar (-1..1) raw signal scaled by depth to unipolar (1-depth..1+depth range)
+                // For tremolo: multiply(input, lfo) where lfo output = 1.0 - depth + depth * (raw * 0.5 + 0.5)
+                // This maps: depth=0 → output=1.0 (no modulation), depth=1 → output ranges 0..1
+                body_lines.push(format!(
+                    "    let n{pos}_out_l = 1.0 - lfo_depth + lfo_depth * (lfo_raw * 0.5 + 0.5);"
+                ));
+                body_lines.push(format!("    let n{pos}_out_r = n{pos}_out_l;"));
             }
             // Phase 7: Multiply node — modulate signal by a parameter or another signal.
             // If modulator_param is Some: out = signal * param_value (single predecessor).

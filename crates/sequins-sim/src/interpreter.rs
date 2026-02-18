@@ -415,6 +415,18 @@ impl SfgInterpreter {
                     let buf_size = std::cmp::max(delay_samples, 1) + 1;
                     delay_bufs.insert(idx, (DelayBuffer::new(buf_size), feedback_val));
                 }
+                SfgNode::Lfo(lfo) => {
+                    let rate = self.param(&lfo.rate_param, 5.0).min(100.0);
+                    let mut unit: Box<dyn AudioUnit> = match lfo.waveform {
+                        Waveform::Sine => Box::new(sine_hz(rate)),
+                        Waveform::Saw => Box::new(saw_hz(rate)),
+                        Waveform::Square => Box::new(square_hz(rate)),
+                        Waveform::Triangle => Box::new(triangle_hz(rate)),
+                    };
+                    unit.reset();
+                    unit.set_sample_rate(SAMPLE_RATE);
+                    dsp_units.insert(idx, unit);
+                }
                 _ => {}
             }
         }
@@ -500,6 +512,17 @@ impl SfgInterpreter {
                             unit.tick(&[gate], &mut out_buf);
                             out_buf[0] * sample_in
                         } else { sample_in }
+                    }
+
+                    // LFO node: low-frequency oscillator control signal (DSP-06)
+                    SfgNode::Lfo(lfo) => {
+                        let depth = self.param(&lfo.depth_param, 1.0);
+                        if let Some(unit) = dsp_units.get_mut(&idx) {
+                            let mut out_buf = [0.0f32; 1];
+                            unit.tick(&[], &mut out_buf);
+                            let raw = out_buf[0];
+                            1.0 - depth + depth * (raw * 0.5 + 0.5)
+                        } else { 1.0 }
                     }
 
                     // Feedback node: read prev-cycle state (1-sample delay)
@@ -731,6 +754,34 @@ impl SfgInterpreter {
                     let mut out_buf = [0.0f32; 1];
                     unit.tick(&[gate], &mut out_buf);
                     output.push(out_buf[0]);
+                }
+                output
+            }
+
+            // Phase 9: LFO — low-frequency oscillator, control signal output.
+            // Rate clamped to 100 Hz. Output is unipolar: 1-depth..1+depth*(raw*0.5+0.5)
+            // matching codegen output scaling for tremolo-style modulation.
+            SfgNode::Lfo(lfo) => {
+                let rate = self.param(&lfo.rate_param, 5.0).min(100.0);
+                let depth = self.param(&lfo.depth_param, 1.0);
+
+                let mut unit: Box<dyn AudioUnit> = match lfo.waveform {
+                    Waveform::Sine => Box::new(sine_hz(rate)),
+                    Waveform::Saw => Box::new(saw_hz(rate)),
+                    Waveform::Square => Box::new(square_hz(rate)),
+                    Waveform::Triangle => Box::new(triangle_hz(rate)),
+                };
+                unit.reset();
+                unit.set_sample_rate(SAMPLE_RATE);
+
+                let mut output = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let mut out_buf = [0.0f32; 1];
+                    unit.tick(&[], &mut out_buf);
+                    // Scale bipolar (-1..1) to unipolar modulation signal matching codegen
+                    let raw = out_buf[0];
+                    let scaled = 1.0 - depth + depth * (raw * 0.5 + 0.5);
+                    output.push(scaled);
                 }
                 output
             }

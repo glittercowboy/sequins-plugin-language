@@ -674,3 +674,44 @@ fn test_feedback_delay_fixture_codegen() {
         "generated feedback plugin code must not contain Mutex, got:\n{output}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 9: LFO codegen snapshot test (Plan 09-01, DSP-06)
+// ---------------------------------------------------------------------------
+
+/// DSP-06: Verify that lfo_tremolo.sqns emits correct LFO codegen.
+///
+/// Reads lfo_tremolo.sqns through the full pipeline (parse -> lower -> emit_plugin)
+/// and verifies:
+///   1. LFO phase accumulator state field is present
+///   2. LFO rate is clamped to 100 Hz in process body
+///   3. LFO depth scaling produces unipolar modulation signal
+///   4. No Mutex in generated code
+#[test]
+fn test_lfo_tremolo_fixture_codegen() {
+    let output = emit_from_fixture("lfo_tremolo.sqns");
+    insta::assert_snapshot!("lfo_tremolo_codegen", output);
+
+    // LFO state field (phase accumulator)
+    assert!(
+        output.contains("lfo_phase"),
+        "LFO codegen must contain lfo_phase state field, got:\n{output}"
+    );
+
+    // LFO rate must be clamped to 100 Hz
+    assert!(
+        output.contains("min(100.0"),
+        "LFO codegen must clamp rate to 100 Hz, got:\n{output}"
+    );
+
+    // LFO depth scaling must produce unipolar modulation
+    assert!(
+        output.contains("lfo_depth"),
+        "LFO codegen must reference lfo_depth for modulation scaling, got:\n{output}"
+    );
+
+    assert!(
+        !output.contains("Mutex"),
+        "generated LFO plugin code must not contain Mutex, got:\n{output}"
+    );
+}

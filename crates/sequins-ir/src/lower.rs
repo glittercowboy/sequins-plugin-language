@@ -36,7 +36,7 @@ use sequins_types::TypedAst;
 use crate::graph::{EdgeKind, SfgGraph};
 use crate::node::{
     DelayNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode, GainNode, IrParamDecl,
-    OscillatorNode, SfgNode, Waveform,
+    LfoNode, OscillatorNode, SfgNode, Waveform,
 };
 
 /// Lower a type-checked AST into a petgraph-backed SFG.
@@ -69,12 +69,22 @@ pub fn lower(typed: &TypedAst, source_file: &str) -> SfgGraph {
         .map(lower_param_decl)
         .collect();
 
+    // Extract static latency declaration from plugin body (TOOL-07).
+    // First PluginBody::Latency(n) wins — multiple declarations are unusual but harmless.
+    let latency: Option<u32> = typed.plugin.body.iter().find_map(|b| {
+        if let sequins_parser::PluginBody::Latency(n) = b {
+            Some(*n)
+        } else {
+            None
+        }
+    });
+
     if let Some(process_block) = &typed.process {
         // Phase 4 path: build DAG from process block statements
-        lower_with_process(plugin_name, source_file, param_decls, process_block)
+        lower_with_process(plugin_name, source_file, param_decls, process_block, latency)
     } else {
         // Backward compat: synthesize the implicit gain→output path
-        lower_gain_only(plugin_name, source_file, param_decls)
+        lower_gain_only(plugin_name, source_file, param_decls, latency)
     }
 }
 
@@ -87,6 +97,7 @@ fn lower_gain_only(
     plugin_name: String,
     source_file: &str,
     param_decls: Vec<IrParamDecl>,
+    latency: Option<u32>,
 ) -> SfgGraph {
     // In Phase 3, gain is still implicit — every plugin has a gain parameter.
     // The .sqns `param` syntax (Phase 4) will drive this from the AST instead.
@@ -122,6 +133,7 @@ fn lower_gain_only(
         source_file: source_file.to_string(),
         gain_node,
         param_decls,
+        latency,
         dag,
         gain_idx,
         output_idx,
@@ -141,6 +153,7 @@ fn lower_with_process(
     source_file: &str,
     param_decls: Vec<IrParamDecl>,
     process_block: &sequins_parser::ProcessBlock,
+    latency: Option<u32>,
 ) -> SfgGraph {
     let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
@@ -213,6 +226,7 @@ fn lower_with_process(
         source_file: source_file.to_string(),
         gain_node,
         param_decls,
+        latency,
         dag,
         gain_idx,
         output_idx,
@@ -312,6 +326,27 @@ fn lower_chain_expr(
                     decay_param,
                     sustain_param,
                     release_param,
+                    span: *span,
+                })
+            }
+            // ── Phase 9: LFO lowering ─────────────────────────────────────────
+            DspNode::LfoCall { waveform, args, span } => {
+                let ir_waveform = match waveform {
+                    AstWaveform::Sine => Waveform::Sine,
+                    AstWaveform::Saw => Waveform::Saw,
+                    AstWaveform::Square => Waveform::Square,
+                    AstWaveform::Triangle => Waveform::Triangle,
+                };
+
+                let rate_param = extract_param_name(args, "rate")
+                    .unwrap_or_else(|| "rate".to_string());
+                let depth_param = extract_param_name(args, "depth")
+                    .unwrap_or_else(|| "depth".to_string());
+
+                SfgNode::Lfo(LfoNode {
+                    waveform: ir_waveform,
+                    rate_param,
+                    depth_param,
                     span: *span,
                 })
             }
