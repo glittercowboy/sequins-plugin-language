@@ -9,12 +9,12 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 
 ## Current Position
 
-Phase: 6 — IR Foundation and Codegen Refactor
-Plan: 2 of 2 complete (06-01 done, 06-02 done)
-Status: Phase 6 complete
-Last activity: 2026-02-17 — 06-02 complete (named-bus codegen refactor + two-filter collision test)
+Phase: 7 — Parallel Routing and Signal Math
+Plan: 1 of 4 complete (07-01 done)
+Status: Phase 7 in progress
+Last activity: 2026-02-18 — 07-01 complete (CLAP format output: impl ClapPlugin + build.rs bundle copy)
 
-**Progress bar:** Phase 6 of 10 (Phases 1-5 complete, Phases 6-10 pending)
+**Progress bar:** Phase 7 of 10 (Phases 1-6 complete, Phases 7-10 pending)
 
 ## Performance Metrics
 
@@ -40,6 +40,7 @@ Last activity: 2026-02-17 — 06-02 complete (named-bus codegen refactor + two-f
 *Updated after each plan completion*
 | Phase 06-ir-foundation-codegen-refactor P01 | 6 | 2 tasks | 4 files |
 | Phase 06-ir-foundation-codegen-refactor P02 | 18 | 3 tasks | 7 files |
+| Phase 07 P01 | 7 | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -118,6 +119,9 @@ Recent decisions affecting current work:
 - [06-01]: schedule_connected_nodes_indexed() reuses filter predicate from schedule_connected_nodes() with .enumerate() — no new filtering logic, position sequencing is correct by construction
 - [Phase 06-ir-foundation-codegen-refactor]: run_adsr() changed to static fn taking &mut state refs — avoids borrow checker conflict with indexed struct fields; callers use Self::run_adsr()
 - [Phase 06-ir-foundation-codegen-refactor]: signal_l/signal_r replaced by per-node named buses n{pos}_out_l/r — foundation for Phase 7 parallel routing
+- [Phase 07]: CLAP_ID format is com.sequins.{plugin_name.to_lowercase()} — deterministic, permanent per FMT-03, no hashing needed
+- [Phase 07]: impl ClapPlugin added after nih_export_vst3!() in both Phase 3 and Phase 4 codegen paths — same pattern for both
+- [Phase 07]: build.rs CLAP bundle copy is conditional and handles both directory (macOS) and file (Linux) formats
 
 ### v1.1 Architecture Decisions
 
@@ -146,6 +150,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-02-17
-Stopped at: Completed 06-02-PLAN.md (named-bus codegen refactor + two-filter collision test) — Phase 6 complete
+Last session: 2026-02-18
+Stopped at: Completed 07-01-PLAN.md (CLAP format output — impl ClapPlugin + build.rs bundle copy) — Phase 7 Plan 1 of 4
 Resume file: .planning/phases/07-parallel-routing/07-01-PLAN.md (Phase 7 next)
