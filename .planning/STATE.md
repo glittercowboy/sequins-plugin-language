@@ -9,10 +9,10 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 
 ## Current Position
 
-Phase: 7 — Parallel Routing and Signal Math
-Plan: 3 of 4 complete (07-01 done, 07-02 done, 07-03 done)
-Status: Phase 7 in progress — Plan 4 next
-Last activity: 2026-02-18 — 07-03 complete (signal math codegen: Mix/Add/Multiply with predecessor position map + parallel_filter.sqns fixture ROUTE-01-04 + LANG-09)
+Phase: 8 — Feedback Mechanism
+Plan: 1 of 3 complete (08-01 done)
+Status: Phase 8 in progress — Plan 2 next
+Last activity: 2026-02-18 — 08-01 complete (EdgeKind IR foundation + validate_feedback_loops() E0321 algebraic loop detection — ROUTE-06 satisfied)
 
 **Progress bar:** Phase 7 of 10 (Phases 1-6 complete, Phases 7-10 pending)
 
@@ -44,6 +44,7 @@ Last activity: 2026-02-18 — 07-03 complete (signal math codegen: Mix/Add/Multi
 | Phase 07 P02 | 11 | 2 tasks | 8 files |
 | Phase 07 P04 | 6 | 2 tasks | 5 files |
 | Phase 07 P03 | 10 | 2 tasks | 11 files |
+| Phase 08-feedback-mechanism P01 | 8 | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -135,6 +136,7 @@ Recent decisions affecting current work:
 - [Phase 07-03]: predecessors() reversed to FIFO order — petgraph StableDiGraph edges_directed(Incoming) is LIFO; preds.reverse() ensures preds[0]=a for mix(a,b,amount) semantics
 - [Phase 07-03]: Mix/Add/Multiply handled in simulate() before process_node() — need individual predecessor signals for correct crossfade/add/multiply semantics; process_node() API unchanged
 - [Phase 07-03]: emit_process_from_sfg() uses schedule_connected_with_idx() loop — provides NodeIndex for predecessors() calls on all nodes; idx_to_pos map replaces pos-1 assumption for Output and all other nodes
+- [Phase 08-feedback-mechanism]: EdgeKind(Signal|Feedback) on StableDiGraph edges; schedule()/predecessors()/graph_validate() use EdgeFiltered signal-only views; feedback_predecessors() is additive; validate_feedback_loops() emits E0321 for algebraic loops (ROUTE-06)
 
 ### v1.1 Architecture Decisions
 
@@ -164,5 +166,6 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 07-03-PLAN.md (signal math codegen: Mix/Add/Multiply with predecessor position map + parallel_filter.sqns fixture ROUTE-01-04 + LANG-09) — Phase 7 Plan 3 of 4
+Stopped at: Completed 08-01-PLAN.md (EdgeKind IR foundation + validate_feedback_loops() E0321 algebraic loop detection — ROUTE-06 satisfied) — Phase 8 Plan 1 of 3
+Resume file: .planning/phases/08-feedback-mechanism/08-02-PLAN.md (Phase 8 next)
 Resume file: .planning/phases/07-parallel-routing-and-signal-math/07-04-PLAN.md (Phase 7 next)
