@@ -51,7 +51,12 @@ Plans:
   3. `mix(dry, wet, 0.5)`, `add(a, b)`, and `multiply(signal, 0.5)` are valid signal math expressions that compile and produce correct DSP output in `sequins test`
   4. A plugin using two `biquad` nodes simultaneously compiles and both nodes operate independently without signal crosstalk
   5. Routing an LFO control signal directly to the audio output produces a type error with a fix hint (TYPE-02 control signal protection active)
-**Plans**: TBD
+**Plans:** 4 plans
+Plans:
+- [ ] 07-01-PLAN.md — CLAP format emission (FMT-01, FMT-03)
+- [ ] 07-02-PLAN.md — Parser and IR for signal math: mix/add/multiply (ROUTE-01, ROUTE-02, ROUTE-03)
+- [ ] 07-03-PLAN.md — Codegen + routing fixture + simulation (ROUTE-01-04, LANG-09)
+- [ ] 07-04-PLAN.md — Signal type enforcement: control vs audio (TYPE-01, TYPE-02)
 
 ### Phase 8: Feedback Mechanism
 **Goal**: Users can create feedback paths in a plugin. The compiler enforces the 1-sample delay requirement and rejects algebraic loops at compile time.
@@ -97,7 +102,7 @@ Plans:
 | 4. DSP Stdlib + Reference Plugin | v1.0 | 4/4 | Complete | 2026-02-17 |
 | 5. Verification + Documentation Cleanup | v1.0 | 1/1 | Complete | 2026-02-17 |
 | 6. IR Foundation and Codegen Refactor | v1.1 | 0/2 | Planned | - |
-| 7. Parallel Routing and Signal Math | v1.1 | 0/? | Not started | - |
+| 7. Parallel Routing and Signal Math | v1.1 | 0/4 | Planned | - |
 | 8. Feedback Mechanism | v1.1 | 0/? | Not started | - |
 | 9. DSP Primitives, raw_dsp, RT-Safety, AU, Latency | v1.1 | 0/? | Not started | - |
 | 10. Regression Hardening and Reference Plugin | v1.1 | 0/? | Not started | - |
