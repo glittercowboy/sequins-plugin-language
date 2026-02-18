@@ -287,10 +287,48 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
                 state_defaults
                     .push_str(&format!("            n{pos}_env_release_level: 0.0,\n"));
             }
-            // Phase 8: Feedback and DcBlocker — placeholder (real state fields in Plan 08-02/03)
-            SfgNode::Feedback(_) | SfgNode::DcBlocker { .. } => {}
+            // Phase 8: Feedback node — prev-cycle state fields for 1-sample-delay feedback.
+            // n{pos}_fb_prev_l/r hold the value written at end of last sample loop iteration.
+            SfgNode::Feedback(_) => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: feedback prev-cycle state for node n{pos} — 1-sample delay (ROUTE-05)\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_fb_prev_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_fb_prev_r: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_fb_prev_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_fb_prev_r: 0.0,\n"));
+            }
+            // Phase 8: DcBlocker node — IIR filter state fields + coefficient.
+            // Coefficient computed in initialize() from sample_rate (not hardcoded).
+            SfgNode::DcBlocker { .. } => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: DC blocker IIR state for node n{pos} — y = x - x1 + coeff*y1\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_dcblock_x1_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_dcblock_y1_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_dcblock_x1_r: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_dcblock_y1_r: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_dcblock_coeff: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_dcblock_x1_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_dcblock_y1_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_dcblock_x1_r: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_dcblock_y1_r: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_dcblock_coeff: 0.0,\n"));
+            }
             // Input, Output, Gain, Mix, Add, Multiply — no persistent state fields
             _ => {}
+        }
+    }
+
+    // Build initialize() extra lines for DcBlocker coefficient computation.
+    // Each DcBlocker node gets a sample-rate-derived coefficient (not hardcoded).
+    // This is a locked architectural decision: coeff = 1.0 - (2*PI*5/sample_rate).
+    let mut initialize_extra = String::new();
+    for (pos, node) in &indexed_nodes {
+        if let SfgNode::DcBlocker { .. } = node {
+            initialize_extra.push_str(&format!(
+                "// GENERATED: DC blocker coefficient for node n{pos} — computed from sample_rate (not hardcoded)\n                self.n{pos}_dcblock_coeff = 1.0 - (2.0 * std::f32::consts::PI * 5.0 / buffer_config.sample_rate);\n                "
+            ));
         }
     }
 
@@ -414,7 +452,7 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
             ) -> bool {{
                 // GENERATED: capture sample rate for delay/filter/osc computations
                 self.sample_rate = buffer_config.sample_rate;
-                true
+                {initialize_extra}true
             }}
 
             fn process(
@@ -460,6 +498,7 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
         params_default = params_default,
         adsr_impl = adsr_impl,
         process_body = process_body,
+        initialize_extra = initialize_extra,
         class_id = class_id,
         clap_id = clap_id,
     }
@@ -909,13 +948,33 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                     "    let n{pos}_out_r = n{a_pos}_out_r + n{b_pos}_out_r;"
                 ));
             }
-            // Phase 8: Feedback and DcBlocker nodes — placeholder arms.
-            // Real codegen implementation lands in Plan 08-02 (Feedback) and 08-03 (DcBlocker).
+            // Phase 8: Feedback node — reads prev-cycle state (1-sample-delay per ROUTE-05).
+            // Inline: emit read of prev-cycle value. Write-back is emitted at END of sample loop.
             SfgNode::Feedback(_) => {
-                panic!("Feedback codegen not yet implemented — Plan 08-02 will add this");
+                body_lines.push(format!(
+                    "    // GENERATED: feedback node n{pos} — read prev-cycle value (ROUTE-05: 1-sample delay)"
+                ));
+                body_lines.push(format!("    let n{pos}_out_l = self.n{pos}_fb_prev_l;"));
+                body_lines.push(format!("    let n{pos}_out_r = self.n{pos}_fb_prev_r;"));
             }
+            // Phase 8: DcBlocker node — first-order IIR high-pass filter.
+            // y[n] = x[n] - x[n-1] + coeff * y[n-1] (coeff set in initialize())
             SfgNode::DcBlocker { .. } => {
-                panic!("DcBlocker codegen not yet implemented — Plan 08-03 will add this");
+                let preds = graph.predecessors(*node_idx);
+                let pred_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
+                body_lines.push(format!(
+                    "    // GENERATED: DC blocker node n{pos} — IIR high-pass: y = x - x1 + coeff*y1"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_out_l = n{pred_pos}_out_l - self.n{pos}_dcblock_x1_l + self.n{pos}_dcblock_coeff * self.n{pos}_dcblock_y1_l;"
+                ));
+                body_lines.push(format!("    self.n{pos}_dcblock_x1_l = n{pred_pos}_out_l;"));
+                body_lines.push(format!("    self.n{pos}_dcblock_y1_l = n{pos}_out_l;"));
+                body_lines.push(format!(
+                    "    let n{pos}_out_r = n{pred_pos}_out_r - self.n{pos}_dcblock_x1_r + self.n{pos}_dcblock_coeff * self.n{pos}_dcblock_y1_r;"
+                ));
+                body_lines.push(format!("    self.n{pos}_dcblock_x1_r = n{pred_pos}_out_r;"));
+                body_lines.push(format!("    self.n{pos}_dcblock_y1_r = n{pos}_out_r;"));
             }
             // Phase 7: Multiply node — modulate signal by a parameter or another signal.
             // If modulator_param is Some: out = signal * param_value (single predecessor).
@@ -958,6 +1017,31 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                     ));
                 }
             }
+        }
+    }
+
+    // Feedback write-back pass: emit at END of sample loop body.
+    // This must come AFTER all DSP nodes so the feedback source (e.g., delay output)
+    // has already been computed for this sample before we store it for next sample.
+    //
+    // For each Feedback node at `pos`, look up its feedback predecessor via
+    // graph.feedback_predecessors(node_idx) and idx_to_pos to get fb_source_pos.
+    // Emit: self.n{pos}_fb_prev_l = n{fb_source_pos}_out_l;
+    for (pos, node_idx, node) in &indexed_nodes {
+        let pos = *pos;
+        if let SfgNode::Feedback(_) = node {
+            let fb_preds = graph.feedback_predecessors(*node_idx);
+            let fb_source_pos = if fb_preds.is_empty() {
+                // No feedback predecessor found — write-back from a zero source (safe default)
+                0
+            } else {
+                idx_to_pos[&fb_preds[0]]
+            };
+            body_lines.push(format!(
+                "    // GENERATED: feedback write-back for node n{pos} — stores source output for next sample"
+            ));
+            body_lines.push(format!("    self.n{pos}_fb_prev_l = n{fb_source_pos}_out_l;"));
+            body_lines.push(format!("    self.n{pos}_fb_prev_r = n{fb_source_pos}_out_r;"));
         }
     }
 

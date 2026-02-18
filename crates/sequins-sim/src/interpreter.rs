@@ -162,6 +162,12 @@ impl SfgInterpreter {
     ///   4. Process DSP to produce this node's output signal
     ///   5. Return the Output node's signal
     ///
+    /// Phase 8 feedback mode:
+    ///   If ANY SfgNode::Feedback node exists in the schedule, switch to a
+    ///   sample-major loop (outer=sample, inner=nodes). This allows feedback
+    ///   state to be updated after each complete sample pass, implementing the
+    ///   compiler-enforced 1-sample delay required by ROUTE-05.
+    ///
     /// # Backward compatibility
     /// For gain-only graphs (Phase 2/3), works exactly as before:
     /// the single Gain node processes the input through a fundsp mul() unit.
@@ -170,26 +176,41 @@ impl SfgInterpreter {
     /// Panics if the graph contains a cycle (schedule() panics).
     /// Panics if no Output node is found in the graph.
     pub fn simulate(&self, graph: &SfgGraph, input: &[f32]) -> Vec<f32> {
-        let n = input.len();
         let schedule = graph.schedule();
+
+        // Detect if any Feedback node is present — switches to sample-major loop.
+        let has_feedback = schedule.iter().any(|&idx| {
+            matches!(graph.node_data(idx), Some(SfgNode::Feedback(_)))
+        });
+
+        if has_feedback {
+            self.simulate_with_feedback(graph, input, &schedule)
+        } else {
+            self.simulate_node_major(graph, input, &schedule)
+        }
+    }
+
+    /// Node-major simulation loop (no feedback nodes).
+    ///
+    /// Outer loop = nodes in topological order.
+    /// Inner loop = all samples for this node.
+    /// This is efficient for acyclic graphs — each node processes its entire
+    /// input buffer in one pass before the next node runs.
+    fn simulate_node_major(&self, graph: &SfgGraph, input: &[f32], schedule: &[NodeIndex]) -> Vec<f32> {
+        let n = input.len();
 
         // Per-node output signals: HashMap<NodeIndex, Vec<f32>>
         // Initialized to zeros for all nodes. Each node's process fills its entry.
         let mut signals: HashMap<NodeIndex, Vec<f32>> = HashMap::new();
-        for &idx in &schedule {
+        for &idx in schedule {
             signals.insert(idx, vec![0.0f32; n]);
         }
 
         // Track which NodeIndex is the Output node (to return its signal)
         let mut output_idx: Option<NodeIndex> = None;
 
-        // Build fundsp units for each node (must be initialized before tick loop)
-        // We process sample-by-sample, so we build units per-node, then drive them.
-        // For stateful units (filter, oscillator, envelope), we need persistent state.
-        // We build them here and process all samples in order.
-
         // ── Process each node in topological order ────────────────────────────
-        for &idx in &schedule {
+        for &idx in schedule {
             let node = match graph.node_data(idx) {
                 Some(n) => n,
                 None => continue,
@@ -216,7 +237,6 @@ impl SfgInterpreter {
             };
 
             // Phase 7 signal math nodes need individual predecessor signals (not summed).
-            // Phase 8 placeholder: Feedback/DcBlocker are handled in process_node() via panic.
             // Handle signal math nodes before the generic process_node() path.
             let node_output = match node {
                 SfgNode::Mix { amount_param, .. } => {
@@ -293,6 +313,286 @@ impl SfgInterpreter {
                 .and_then(|idx| signals.remove(idx))
                 .unwrap_or_else(|| vec![0.0f32; n])
         }
+    }
+
+    /// Sample-major simulation loop for graphs containing Feedback nodes.
+    ///
+    /// Outer loop = sample index i (0..n).
+    /// Inner loop = nodes in topological order.
+    ///
+    /// After all nodes process sample i, feedback state is updated:
+    /// for each Feedback node, its feedback predecessor's output at sample i
+    /// is stored as the next sample's Feedback node input (1-sample delay).
+    ///
+    /// This satisfies ROUTE-05: feedback routing with compiler-enforced 1-sample delay.
+    fn simulate_with_feedback(&self, graph: &SfgGraph, input: &[f32], schedule: &[NodeIndex]) -> Vec<f32> {
+        let n = input.len();
+
+        // Per-node per-sample output: HashMap<NodeIndex, f32> — only current sample.
+        // We accumulate the output node's samples into a Vec<f32>.
+        let mut current_sample: HashMap<NodeIndex, f32> = HashMap::new();
+        for &idx in schedule {
+            current_sample.insert(idx, 0.0f32);
+        }
+
+        // Feedback state: HashMap<NodeIndex, f32> for the Feedback node's stored prev value.
+        // Key = Feedback NodeIndex, value = the stored previous sample.
+        // Initialized to 0.0 (silence before first sample — no history).
+        let mut fb_state: HashMap<NodeIndex, f32> = HashMap::new();
+        for &idx in schedule {
+            if matches!(graph.node_data(idx), Some(SfgNode::Feedback(_))) {
+                fb_state.insert(idx, 0.0f32);
+            }
+        }
+
+        // DC blocker state: HashMap<NodeIndex, (x1, y1)> for each DcBlocker node.
+        // Initialized to (0.0, 0.0) — no history before first sample.
+        let dc_coeff = 1.0 - (2.0 * std::f32::consts::PI * 5.0 / SAMPLE_RATE_F32);
+        let mut dc_state: HashMap<NodeIndex, (f32, f32)> = HashMap::new();
+        for &idx in schedule {
+            if matches!(graph.node_data(idx), Some(SfgNode::DcBlocker { .. })) {
+                dc_state.insert(idx, (0.0f32, 0.0f32));
+            }
+        }
+
+        // Stateful DSP units (filter, oscillator, envelope, delay) need persistent state
+        // across samples. Build them once here before the sample loop.
+        let mut dsp_units: HashMap<NodeIndex, Box<dyn AudioUnit>> = HashMap::new();
+        let mut delay_bufs: HashMap<NodeIndex, (DelayBuffer, f32)> = HashMap::new(); // (buf, feedback_amount)
+
+        for &idx in schedule {
+            let node = match graph.node_data(idx) {
+                Some(n) => n,
+                None => continue,
+            };
+            match node {
+                SfgNode::Filter(f) => {
+                    let freq = self.param(&f.freq_param, 1000.0);
+                    let q = f.q_literal.unwrap_or_else(|| {
+                        f.q_param.as_deref().map(|qp| self.param(qp, 0.7)).unwrap_or(0.7)
+                    });
+                    let mut unit: Box<dyn AudioUnit> = match f.mode {
+                        FilterMode::Lp => Box::new(lowpass_hz(freq, q)),
+                        FilterMode::Hp => Box::new(highpass_hz(freq, q)),
+                        FilterMode::Bp => Box::new(bandpass_hz(freq, q)),
+                        FilterMode::Notch => Box::new(notch_hz(freq, q)),
+                    };
+                    unit.reset();
+                    unit.set_sample_rate(SAMPLE_RATE);
+                    dsp_units.insert(idx, unit);
+                }
+                SfgNode::Oscillator(o) => {
+                    let freq = self.param(&o.freq_param, 440.0);
+                    let mut unit: Box<dyn AudioUnit> = match o.waveform {
+                        Waveform::Sine => Box::new(sine_hz(freq)),
+                        Waveform::Saw => Box::new(saw_hz(freq)),
+                        Waveform::Square => Box::new(square_hz(freq)),
+                        Waveform::Triangle => Box::new(triangle_hz(freq)),
+                    };
+                    unit.reset();
+                    unit.set_sample_rate(SAMPLE_RATE);
+                    dsp_units.insert(idx, unit);
+                }
+                SfgNode::Envelope(e) => {
+                    let attack_ms = self.param(&e.attack_param, 10.0);
+                    let decay_ms = self.param(&e.decay_param, 100.0);
+                    let sustain = self.param(&e.sustain_param, 0.7);
+                    let release_ms = self.param(&e.release_param, 200.0);
+                    let mut unit: Box<dyn AudioUnit> = Box::new(adsr_live(
+                        attack_ms / 1000.0,
+                        decay_ms / 1000.0,
+                        sustain,
+                        release_ms / 1000.0,
+                    ));
+                    unit.reset();
+                    unit.set_sample_rate(SAMPLE_RATE);
+                    dsp_units.insert(idx, unit);
+                }
+                SfgNode::Delay(d) => {
+                    let time_ms = self.param(&d.time_param, 100.0);
+                    let feedback_val = self.param(&d.feedback_param, 0.5).min(0.99);
+                    let delay_samples = (time_ms / 1000.0 * SAMPLE_RATE_F32).round() as usize;
+                    let buf_size = std::cmp::max(delay_samples, 1) + 1;
+                    delay_bufs.insert(idx, (DelayBuffer::new(buf_size), feedback_val));
+                }
+                _ => {}
+            }
+        }
+
+        let mut output_idx: Option<NodeIndex> = None;
+        let mut output_signal = vec![0.0f32; n];
+
+        // Sample-major loop: for each sample i, process all nodes in topological order.
+        for i in 0..n {
+            let input_sample = input[i];
+
+            for &idx in schedule {
+                let node = match graph.node_data(idx) {
+                    Some(nd) => nd,
+                    None => continue,
+                };
+
+                // Gather input: for feedback-aware routing, we use current_sample.
+                // Signal predecessors provide their current-sample output.
+                // Feedback nodes use fb_state (prev-cycle value).
+                let predecessors = graph.predecessors(idx);
+
+                let sample_in = if predecessors.is_empty() {
+                    input_sample
+                } else {
+                    // Sum Signal-edge predecessor outputs for this sample
+                    predecessors.iter()
+                        .filter_map(|pred_idx| current_sample.get(pred_idx).copied())
+                        .sum::<f32>()
+                };
+
+                let out_sample = match node {
+                    SfgNode::Input { .. } => input_sample,
+
+                    SfgNode::Output { .. } => {
+                        output_idx = Some(idx);
+                        sample_in
+                    }
+
+                    SfgNode::Gain(g) => {
+                        let gain_val = self.gain_override.unwrap_or_else(|| self.param(&g.param_name, 1.0));
+                        sample_in * gain_val
+                    }
+
+                    SfgNode::Filter(_) => {
+                        if let Some(unit) = dsp_units.get_mut(&idx) {
+                            let mut out_buf = [0.0f32; 1];
+                            unit.tick(&[sample_in], &mut out_buf);
+                            out_buf[0]
+                        } else { sample_in }
+                    }
+
+                    SfgNode::Delay(_) => {
+                        if let Some((buf, feedback_val)) = delay_bufs.get_mut(&idx) {
+                            // Get delay_samples from param — compute from current param setting
+                            let delay_param = match node {
+                                SfgNode::Delay(d) => {
+                                    let t = self.param(&d.time_param, 100.0);
+                                    (t / 1000.0 * SAMPLE_RATE_F32).round() as usize
+                                }
+                                _ => 1,
+                            };
+                            let delayed = buf.read(delay_param);
+                            buf.write(sample_in + delayed * *feedback_val);
+                            delayed
+                        } else { 0.0 }
+                    }
+
+                    SfgNode::Oscillator(_) => {
+                        if let Some(unit) = dsp_units.get_mut(&idx) {
+                            let mut out_buf = [0.0f32; 1];
+                            unit.tick(&[], &mut out_buf);
+                            out_buf[0]
+                        } else { 0.0 }
+                    }
+
+                    SfgNode::Envelope(_) => {
+                        if let Some(unit) = dsp_units.get_mut(&idx) {
+                            let gate_on_at = 1usize;
+                            let gate_off_at = n / 2;
+                            let gate = if i >= gate_on_at && i < gate_off_at { 1.0f32 } else { 0.0f32 };
+                            let mut out_buf = [0.0f32; 1];
+                            unit.tick(&[gate], &mut out_buf);
+                            out_buf[0] * sample_in
+                        } else { sample_in }
+                    }
+
+                    // Feedback node: read prev-cycle state (1-sample delay)
+                    SfgNode::Feedback(_) => {
+                        fb_state.get(&idx).copied().unwrap_or(0.0f32)
+                    }
+
+                    // DC blocker: y[n] = x[n] - x[n-1] + coeff * y[n-1]
+                    SfgNode::DcBlocker { .. } => {
+                        if let Some((x1, y1)) = dc_state.get_mut(&idx) {
+                            let y = sample_in - *x1 + dc_coeff * *y1;
+                            *x1 = sample_in;
+                            *y1 = y;
+                            y
+                        } else { sample_in }
+                    }
+
+                    SfgNode::Mix { amount_param, .. } => {
+                        let amount = self.param(amount_param, 0.5);
+                        let (sig_a, sig_b) = if predecessors.len() >= 2 {
+                            let a = current_sample.get(&predecessors[0]).copied().unwrap_or(0.0);
+                            let b = current_sample.get(&predecessors[1]).copied().unwrap_or(0.0);
+                            (a, b)
+                        } else {
+                            let a = current_sample.get(predecessors.first().unwrap_or(&idx)).copied().unwrap_or(0.0);
+                            (a, a)
+                        };
+                        sig_a * (1.0 - amount) + sig_b * amount
+                    }
+
+                    SfgNode::Add { .. } => {
+                        let (sig_a, sig_b) = if predecessors.len() >= 2 {
+                            let a = current_sample.get(&predecessors[0]).copied().unwrap_or(0.0);
+                            let b = current_sample.get(&predecessors[1]).copied().unwrap_or(0.0);
+                            (a, b)
+                        } else {
+                            let a = current_sample.get(predecessors.first().unwrap_or(&idx)).copied().unwrap_or(0.0);
+                            (a, a)
+                        };
+                        sig_a + sig_b
+                    }
+
+                    SfgNode::Multiply { modulator_param, .. } => {
+                        if let Some(param_name) = modulator_param {
+                            let mod_val = self.param(param_name, 1.0);
+                            let sig = current_sample.get(predecessors.first().unwrap_or(&idx)).copied().unwrap_or(0.0);
+                            sig * mod_val
+                        } else {
+                            let (sig, modsig) = if predecessors.len() >= 2 {
+                                let s = current_sample.get(&predecessors[0]).copied().unwrap_or(0.0);
+                                let m = current_sample.get(&predecessors[1]).copied().unwrap_or(0.0);
+                                (s, m)
+                            } else {
+                                let s = current_sample.get(predecessors.first().unwrap_or(&idx)).copied().unwrap_or(0.0);
+                                (s, s)
+                            };
+                            sig * modsig
+                        }
+                    }
+                };
+
+                current_sample.insert(idx, out_sample);
+            }
+
+            // Record output node's sample for this iteration
+            if let Some(out_idx) = output_idx {
+                output_signal[i] = current_sample.get(&out_idx).copied().unwrap_or(0.0);
+            }
+
+            // Feedback write-back: after all nodes processed for sample i,
+            // update each Feedback node's state from its feedback predecessor's output.
+            // This is the 1-sample-delay mechanism — next iteration reads this value.
+            for &idx in schedule {
+                if matches!(graph.node_data(idx), Some(SfgNode::Feedback(_))) {
+                    let fb_preds = graph.feedback_predecessors(idx);
+                    let new_fb_val = if fb_preds.is_empty() {
+                        0.0f32
+                    } else {
+                        current_sample.get(&fb_preds[0]).copied().unwrap_or(0.0)
+                    };
+                    fb_state.insert(idx, new_fb_val);
+                }
+            }
+        }
+
+        // If we never found an Output node during the loop, return silence
+        if output_idx.is_none() {
+            eprintln!(
+                "SfgInterpreter::simulate_with_feedback: no Output node found. Returning silence."
+            );
+        }
+
+        output_signal
     }
 
     /// Process a single SfgNode on the input signal, returning its output signal.
@@ -450,13 +750,25 @@ impl SfgInterpreter {
                 input_signal.to_vec()
             }
 
-            // Phase 8: Feedback and DcBlocker — placeholder arms.
-            // Real simulation implementation lands in Plan 08-02 (Feedback) and 08-03 (DcBlocker).
+            // Phase 8: Feedback and DcBlocker — handled in simulate_with_feedback() sample loop.
+            // process_node() is only called from simulate_node_major() which only runs on
+            // graphs WITHOUT Feedback nodes. These arms are unreachable in normal execution.
             SfgNode::Feedback(_) => {
-                panic!("Feedback simulation not yet implemented — Plan 08-02 will add this");
+                // Fallback: return zeros. Should not be reached — feedback graphs use sample-major loop.
+                vec![0.0f32; n]
             }
             SfgNode::DcBlocker { .. } => {
-                panic!("DcBlocker simulation not yet implemented — Plan 08-03 will add this");
+                // DcBlocker in non-feedback graph: apply IIR inline.
+                // y[n] = x[n] - x[n-1] + coeff * y[n-1]
+                let dc_coeff = 1.0 - (2.0 * std::f32::consts::PI * 5.0 / SAMPLE_RATE_F32);
+                let mut x1 = 0.0f32;
+                let mut y1 = 0.0f32;
+                input_signal.iter().map(|&x| {
+                    let y = x - x1 + dc_coeff * y1;
+                    x1 = x;
+                    y1 = y;
+                    y
+                }).collect()
             }
         }
     }

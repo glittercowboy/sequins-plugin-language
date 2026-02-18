@@ -1,0 +1,18 @@
+plugin FeedbackDelay {
+    input stereo
+    output stereo
+}
+
+params {
+    param delay_time: Ms = 100 [10..1000]
+    param feedback_amount: = 0.5 [0..0.99]
+    param mix: = 0.5 [0..1]
+}
+
+process {
+    let dry = input
+    let delayed = input -> delay(time: delay_time, feedback: feedback_amount)
+    let fb = feedback(delayed)
+    let wet = add(delayed, fb)
+    mix(dry, wet, mix) -> dc_blocker -> output
+}

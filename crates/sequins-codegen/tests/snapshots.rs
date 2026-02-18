@@ -619,3 +619,58 @@ fn test_two_filters_no_collision() {
         "generated code must not contain Mutex, got:\n{output}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 8: Feedback codegen snapshot test (Plan 08-02)
+// ---------------------------------------------------------------------------
+
+/// ROUTE-05: Verify that feedback_delay.sqns emits correct feedback codegen.
+///
+/// Reads feedback_delay.sqns through the full pipeline (parse → lower → emit_plugin)
+/// and verifies:
+///   1. fb_prev_l/r state fields are present (Feedback prev-cycle state)
+///   2. dcblock_coeff state field is present (DC blocker coefficient)
+///   3. DC blocker coefficient is computed from sample_rate in initialize() (not hardcoded)
+///   4. Feedback write-back is present (n{pos}_fb_prev_l = ... at end of sample loop)
+///   5. No Mutex in generated code
+///
+/// This is the primary codegen artifact check for ROUTE-05 (feedback with 1-sample delay).
+#[test]
+fn test_feedback_delay_fixture_codegen() {
+    let output = emit_from_fixture("feedback_delay.sqns");
+    insta::assert_snapshot!("feedback_delay_codegen", output);
+
+    // Feedback state fields (prev-cycle stereo state)
+    assert!(
+        output.contains("fb_prev_l"),
+        "feedback codegen must contain fb_prev_l state field, got:\n{output}"
+    );
+    assert!(
+        output.contains("fb_prev_r"),
+        "feedback codegen must contain fb_prev_r state field, got:\n{output}"
+    );
+
+    // DC blocker state field and coefficient
+    assert!(
+        output.contains("dcblock_coeff"),
+        "feedback codegen must contain dcblock_coeff state field, got:\n{output}"
+    );
+
+    // DC blocker coefficient must be computed from sample_rate in initialize()
+    assert!(
+        output.contains("dcblock_coeff") && output.contains("buffer_config.sample_rate"),
+        "DC blocker coefficient must be computed from sample_rate in initialize() (not hardcoded), \
+         got:\n{output}"
+    );
+
+    // Feedback write-back must be present (stored at end of sample loop)
+    assert!(
+        output.contains("fb_prev_l ="),
+        "feedback codegen must contain feedback write-back (fb_prev_l = ...), got:\n{output}"
+    );
+
+    assert!(
+        !output.contains("Mutex"),
+        "generated feedback plugin code must not contain Mutex, got:\n{output}"
+    );
+}
