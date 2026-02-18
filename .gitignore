@@ -5,3 +5,5 @@
 /build/
 # legacy generated project location (now ~/.sequins/generated/)
 **/.sequins-generated/
+# my files
+/discussions

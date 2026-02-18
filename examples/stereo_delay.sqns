@@ -25,3 +25,5 @@ test delay_no_denormals {
     assert signal_nonzero = false
     assert no_denormals
 }
+
+›
