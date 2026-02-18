@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 9 — DSP Primitives, raw_dsp, RT-Safety, AU, Latency
-Plan: 3 of 4 complete (09-01 + 09-02 + 09-03 done, 09-04 next)
-Status: Plan 09-03 complete (DSP-07/08/09/10) — envelope follower, allpass, waveshaper, COMP-01 activated
-Last activity: 2026-02-18 — 09-03 complete (3 DSP primitives + COMP-01 waveshaper)
+Plan: 4 of 4 complete (09-01 + 09-02 + 09-03 + 09-04 done) -- PHASE 9 COMPLETE
+Status: Plan 09-04 complete (DSP-11/SAFE-01/SAFE-02/SAFE-03) — noise generator, raw_dsp, RT-safety
+Last activity: 2026-02-18 — 09-04 complete (noise + raw_dsp + RT-safety)
 
-**Progress bar:** Phase 8 of 10 (Phases 1-8 complete, Phases 9-10 pending)
+**Progress bar:** Phase 9 of 10 (Phases 1-9 complete, Phase 10 pending)
 
 ## Performance Metrics
 
@@ -49,6 +49,7 @@ Last activity: 2026-02-18 — 09-03 complete (3 DSP primitives + COMP-01 wavesha
 | Phase 08-feedback-mechanism P03 | 6 | 2 tasks | 10 files |
 | Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P02 | 10 | 2 tasks | 9 files |
 | Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P03 | 8 | 2 tasks | 10 files |
+| Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P04 | 25 | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -174,10 +175,10 @@ None.
 - chumsky 1.0-alpha stability: RESOLVED — using chumsky 0.12.0 stable (not alpha). Workspace pinned. No ongoing concern.
 - nih-plug git dependency: RESOLVED for Phase 2 — pinned to rev 28b149ec (verified). Update intentionally via template change.
 - AUv2 bundling end-to-end: ACTIVE — clap-wrapper-rs 0.2.1 behavior in Logic Pro not yet hands-on validated. Spike early in Phase 9.
-- rand 0.9 SmallRng RT-safety: ACTIVE — confirm stack-allocation behavior before noise generator codegen lands in Phase 9.
+- rand 0.9 SmallRng RT-safety: RESOLVED — SmallRng::seed_from_u64 is stack-allocated, confirmed working in noise generator codegen (Phase 9-04).
 
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 09-03-PLAN.md (DSP-07/08/09/10 — envelope follower, allpass, waveshaper, COMP-01)
-Resume file: .planning/phases/09-*/09-04-PLAN.md (noise generator + raw_dsp + RT-safety next)
+Stopped at: Completed 09-04-PLAN.md (DSP-11/SAFE-01/SAFE-02/SAFE-03 — noise, raw_dsp, RT-safety) -- Phase 9 complete
+Resume file: .planning/phases/10-*/10-01-PLAN.md (Phase 10 next)
