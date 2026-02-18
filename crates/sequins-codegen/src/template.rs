@@ -31,12 +31,30 @@ const NIH_PLUG_REV: &str = "28b149ec4d62757d0b448809148a0c3ca6e09a95";
 ///   - nih_plug git dependency pinned to a known-good rev
 ///   - When `au` is true: clap-wrapper dependency with auv2 feature (FMT-02)
 pub fn cargo_toml(crate_name: &str, au: bool) -> String {
+    cargo_toml_with_features(crate_name, au, false, false)
+}
+
+/// Generate the top-level Cargo.toml with optional noise/raw_dsp features.
+///
+/// - `has_noise`: adds `rand = "0.9"` dependency for SmallRng noise generation
+/// - `has_raw_dsp`: adds `assert_process_allocs` feature for RT-safety detection
+pub fn cargo_toml_with_features(crate_name: &str, au: bool, has_noise: bool, has_raw_dsp: bool) -> String {
     // The plugin package lives at the workspace root, so it is implicitly included
     // as a workspace member — do NOT list it in [workspace] members. Listing the
     // root package as a member path causes Cargo to look for a subdirectory with
     // that name, which does not exist. Only non-root members (xtask) are listed.
     let au_dep = if au {
         "\nclap-wrapper = { version = \"0.2.1\", features = [\"auv2\"] }"
+    } else {
+        ""
+    };
+    let rand_dep = if has_noise {
+        "\nrand = \"0.9\""
+    } else {
+        ""
+    };
+    let features_section = if has_raw_dsp {
+        "\n[features]\nassert_process_allocs = [\"nih_plug/assert_process_allocs\"]\n"
     } else {
         ""
     };
@@ -54,11 +72,14 @@ pub fn cargo_toml(crate_name: &str, au: bool) -> String {
         crate-type = ["cdylib"]
 
         [dependencies]
-        nih_plug = {{ git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }}{au_dep}
+        nih_plug = {{ git = "https://github.com/robbert-vdh/nih-plug.git", rev = "{rev}" }}{au_dep}{rand_dep}
+        {features_section}
     "#,
         crate_name = crate_name,
         rev = NIH_PLUG_REV,
         au_dep = au_dep,
+        rand_dep = rand_dep,
+        features_section = features_section,
     }
 }
 

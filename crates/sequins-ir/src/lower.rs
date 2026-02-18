@@ -36,7 +36,8 @@ use sequins_types::TypedAst;
 use crate::graph::{EdgeKind, SfgGraph};
 use crate::node::{
     AllpassNode, DelayNode, EnvFollowerNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode,
-    GainNode, IrParamDecl, LfoNode, OscillatorNode, SfgNode, Waveform, WaveshaperNode,
+    GainNode, IrParamDecl, LfoNode, NoiseNode, NoiseType, OscillatorNode, SfgNode, Waveform,
+    WaveshaperNode,
 };
 
 /// Lower a type-checked AST into a petgraph-backed SFG.
@@ -375,6 +376,24 @@ fn lower_chain_expr(
                     .unwrap_or_else(|| "drive".to_string());
                 SfgNode::Waveshaper(WaveshaperNode {
                     drive_param,
+                    span: *span,
+                })
+            }
+            // ── Phase 9: raw_dsp escape hatch ─────────────────────────────────
+            DspNode::RawDspBlock { code, span } => {
+                SfgNode::RawDsp {
+                    code: code.clone(),
+                    span: *span,
+                }
+            }
+            // ── Phase 9: Noise generator ─────────────────────────────────────
+            DspNode::NoiseCall { noise_type, span } => {
+                let ir_noise_type = match noise_type {
+                    sequins_parser::NoiseType::White => NoiseType::White,
+                    sequins_parser::NoiseType::Pink => NoiseType::Pink,
+                };
+                SfgNode::Noise(NoiseNode {
+                    noise_type: ir_noise_type,
                     span: *span,
                 })
             }

@@ -1,0 +1,20 @@
+// raw_dsp_alloc_violation.sqns — RT-safety violation fixture for Phase 9 verification
+// Running `sequins test` on this should report E0600 with "Vec::new()" in the error message.
+
+plugin RawDspAlloc {
+    input stereo
+    output stereo
+}
+
+process {
+    input -> raw_dsp {
+        let v = Vec::new();
+        let raw_out_l = raw_in_l;
+        let raw_out_r = raw_in_r;
+    } -> output
+}
+
+test alloc {
+    signal impulse
+    assert signal_nonzero
+}

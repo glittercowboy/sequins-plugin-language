@@ -412,6 +412,40 @@ pub enum DspNode {
         args: Vec<(String, ChainExpr)>,
         span: SimpleSpan,
     },
+
+    // ── Phase 9: Noise generator ───────────────────────────────────────────
+
+    /// `noise white` or `noise pink` — noise generator source node.
+    ///
+    /// DSP-11: White noise uses SmallRng per-instance. Pink noise uses Paul Kellett's
+    /// 3-term approximation. No input signal, no params — pure source node.
+    NoiseCall {
+        noise_type: NoiseType,
+        span: SimpleSpan,
+    },
+
+    // ── Phase 9: raw_dsp escape hatch ──────────────────────────────────────
+
+    /// `raw_dsp { ... }` — verbatim Rust code injection (SAFE-01).
+    ///
+    /// Injection point variables (locked names per Roadmap v1.1):
+    ///   - raw_in_l, raw_in_r: input from predecessor node
+    ///   - raw_out_l, raw_out_r: output expected by successor node
+    /// W0002 warning emitted for every raw_dsp block.
+    RawDspBlock {
+        /// Verbatim Rust code between the braces
+        code: String,
+        span: SimpleSpan,
+    },
+}
+
+/// Noise generator type for `noise` DSP nodes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoiseType {
+    /// White noise — uniform random samples
+    White,
+    /// Pink noise — Paul Kellett's 3-term approximation
+    Pink,
 }
 
 /// A chain expression: DSP nodes connected by `->`.

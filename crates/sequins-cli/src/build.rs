@@ -118,6 +118,18 @@ pub fn run_build(
     // Warnings do NOT abort the build (has_errors() returns false for warnings).
     sequins_ir::validate_dc_blocker(&mut graph, &mut graph_bag);
 
+    // SAFE-01: Emit W0002 warning for every raw_dsp block.
+    sequins_ir::validate_raw_dsp_warning(&graph, &mut graph_bag);
+
+    // SAFE-02: RT-safety static analysis — E0600 for allocation patterns in raw_dsp.
+    sequins_ir::validate_raw_dsp_rt_safety(&graph, &mut graph_bag);
+
+    if graph_bag.has_errors() {
+        let rendered = render_text(&graph_bag, &src, filename)?;
+        eprint!("{rendered}");
+        return Err("Sequins compilation failed".into());
+    }
+
     if graph_bag.has_warnings() && verbose {
         let rendered = render_text(&graph_bag, &src, filename)?;
         eprint!("{rendered}");

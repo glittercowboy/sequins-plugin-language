@@ -1,0 +1,17 @@
+// noise_white.sqns — noise generator fixture for Phase 9 verification
+// Verifies NoiseType::White parsing, IR lowering, codegen, and simulation.
+
+plugin NoiseGen {
+    input stereo
+    output stereo
+}
+
+process {
+    noise white -> output
+}
+
+test noise_nonzero {
+    signal silence
+    assert signal_nonzero
+    assert no_denormals
+}

@@ -58,6 +58,7 @@ fn node_signal_type(node: &SfgNode) -> SignalType {
         SfgNode::EnvFollower(_) => SignalType::Audio, // envelope output is usable as audio (amplitude gain)
         SfgNode::Allpass(_) => SignalType::Audio,
         SfgNode::Waveshaper(_) => SignalType::Audio,
+        SfgNode::Noise(_) => SignalType::Audio,
         _ => SignalType::Audio,
     }
 }
@@ -428,6 +429,71 @@ fn dfs_cycle_signal_only(
     path.pop();
     visited.insert(node);
     false
+}
+
+// ── SAFE-01: raw_dsp warning ──────────────────────────────────────────────────
+
+/// Emit W0002 warning for every `raw_dsp` block in the signal flow graph.
+///
+/// SAFE-01: raw_dsp blocks inject verbatim Rust code — the compiler cannot
+/// verify RT-safety. The warning reminds the author that allocation-free,
+/// realtime-safe code is their responsibility.
+///
+/// Called from both `sequins build` and `sequins test` pipelines.
+pub fn validate_raw_dsp_warning(graph: &SfgGraph, bag: &mut DiagnosticBag) {
+    let schedule = graph.schedule();
+    for &idx in &schedule {
+        if let Some(SfgNode::RawDsp { span, .. }) = graph.node_data(idx) {
+            bag.warn(
+                "W0002",
+                span.start,
+                span.end,
+                "raw_dsp block detected — RT-safety is the author's responsibility",
+                "Avoid heap allocations (Vec::new, Box::new, String::from) inside raw_dsp. \
+                 Pre-allocate state in plugin struct fields. Run `sequins test` to catch \
+                 obvious allocation patterns via static analysis.",
+                Phase::Graph,
+            );
+        }
+    }
+}
+
+// ── SAFE-02: RT-safety static analysis ──────────────────────────────────────
+
+/// Validate that raw_dsp blocks do not contain known RT-unsafe allocation patterns.
+///
+/// SAFE-02: Scans all `SfgNode::RawDsp` blocks for heap allocation patterns:
+/// Vec::new(), Box::new(), String::from(), format!(), vec![], etc.
+///
+/// On match: emits E0600 error with the matched pattern name and a hint to use
+/// stack-allocated alternatives.
+///
+/// Called from both `sequins build` and `sequins test` pipelines.
+pub fn validate_raw_dsp_rt_safety(graph: &SfgGraph, bag: &mut DiagnosticBag) {
+    let allocation_patterns = [
+        "Vec::new()", "Vec::with_capacity(", "Box::new(", "Box::default(",
+        "String::new()", "String::from(", "HashMap::new(", "BTreeMap::new(",
+        "vec![", ".to_string()", "format!(",
+    ];
+
+    let schedule = graph.schedule();
+    for &idx in &schedule {
+        if let Some(SfgNode::RawDsp { code, span, .. }) = graph.node_data(idx) {
+            for pattern in &allocation_patterns {
+                if code.contains(pattern) {
+                    bag.error(
+                        "E0600",
+                        span.start,
+                        span.end,
+                        format!("raw_dsp block contains RT-unsafe allocation: '{pattern}'"),
+                        "Remove heap allocations from raw_dsp blocks. Pre-allocate state in \
+                         plugin struct fields or use stack-allocated alternatives.".to_string(),
+                        Phase::Graph,
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

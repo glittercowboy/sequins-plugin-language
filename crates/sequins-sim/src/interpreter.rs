@@ -44,7 +44,7 @@ use std::collections::HashMap;
 
 use fundsp::prelude32::*;
 use sequins_ir::graph::SfgGraph;
-use sequins_ir::node::{FilterMode, SfgNode, Waveform};
+use sequins_ir::node::{FilterMode, NoiseType, SfgNode, Waveform};
 use sequins_ir::NodeIndex;
 
 /// Fixed simulation sample rate in Hz.
@@ -427,6 +427,15 @@ impl SfgInterpreter {
                     unit.set_sample_rate(SAMPLE_RATE);
                     dsp_units.insert(idx, unit);
                 }
+                SfgNode::Noise(noise) => {
+                    let mut unit: Box<dyn AudioUnit> = match noise.noise_type {
+                        NoiseType::White => Box::new(white()),
+                        NoiseType::Pink => Box::new(pink()),
+                    };
+                    unit.reset();
+                    unit.set_sample_rate(SAMPLE_RATE);
+                    dsp_units.insert(idx, unit);
+                }
                 _ => {}
             }
         }
@@ -525,6 +534,15 @@ impl SfgInterpreter {
                         } else { 1.0 }
                     }
 
+                    // Phase 9: Noise generator — source node in sample-major loop.
+                    SfgNode::Noise(_) => {
+                        if let Some(unit) = dsp_units.get_mut(&idx) {
+                            let mut out_buf = [0.0f32; 1];
+                            unit.tick(&[], &mut out_buf);
+                            out_buf[0]
+                        } else { 0.0 }
+                    }
+
                     // Phase 9: Envelope follower — peak detection in sample-major loop.
                     SfgNode::EnvFollower(ef) => {
                         let attack_ms = self.param(&ef.attack_param, 10.0);
@@ -613,6 +631,11 @@ impl SfgInterpreter {
                             };
                             sig * modsig
                         }
+                    }
+
+                    // Phase 9: raw_dsp — pass-through in simulation (can't execute arbitrary Rust).
+                    SfgNode::RawDsp { .. } => {
+                        sample_in // pass-through: output = input
                     }
                 };
 
@@ -818,6 +841,25 @@ impl SfgInterpreter {
                 output
             }
 
+            // Phase 9: Noise generator — source node (DSP-11).
+            // Uses fundsp white() or pink() AudioUnit.
+            SfgNode::Noise(noise) => {
+                let mut unit: Box<dyn AudioUnit> = match noise.noise_type {
+                    NoiseType::White => Box::new(white()),
+                    NoiseType::Pink => Box::new(pink()),
+                };
+                unit.reset();
+                unit.set_sample_rate(SAMPLE_RATE);
+
+                let mut output = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let mut out_buf = [0.0f32; 1];
+                    unit.tick(&[], &mut out_buf);
+                    output.push(out_buf[0]);
+                }
+                output
+            }
+
             // Phase 9: Envelope follower — peak detection (DSP-07).
             // Hand-rolled peak detector matching codegen: attack/release coefficients.
             SfgNode::EnvFollower(ef) => {
@@ -890,6 +932,12 @@ impl SfgInterpreter {
                     y1 = y;
                     y
                 }).collect()
+            }
+
+            // Phase 9: raw_dsp — pass-through in simulation (SAFE-01).
+            // Can't execute arbitrary Rust code in the simulator.
+            SfgNode::RawDsp { .. } => {
+                input_signal.to_vec()
             }
         }
     }

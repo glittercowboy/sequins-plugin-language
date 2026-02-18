@@ -39,7 +39,7 @@ use sequins_lexer::Token;
 
 use crate::ast::{
     Ast, AudioContext, ChainExpr, DspNode, FilterMode, IoDecl, IoKind, LetBinding,
-    ParamDecl, ParamUnit, ParamsBlock, PluginBody, PluginDecl, ProcessBlock,
+    NoiseType, ParamDecl, ParamUnit, ParamsBlock, PluginBody, PluginDecl, ProcessBlock,
     ProcessStatement, SampleRateRef, TestAssertion, TestDecl, TestSignal, TopLevelItem,
     Waveform,
 };
@@ -179,6 +179,19 @@ enum RawDspNode {
     LfoCall {
         waveform_span: SimpleSpan,
         args: Vec<RawNamedArg>,
+        span: SimpleSpan,
+    },
+    /// `noise white` or `noise pink` — noise generator source node.
+    /// Phase 9 (DSP-11). Both "noise" and "white"/"pink" are SnakeIdent tokens.
+    NoiseCall {
+        noise_type_span: SimpleSpan,
+        span: SimpleSpan,
+    },
+    /// `raw_dsp { ... }` — verbatim Rust code escape hatch (SAFE-01).
+    /// code_span covers the content between the braces (exclusive of braces).
+    /// span covers the entire raw_dsp block including "raw_dsp" keyword and braces.
+    RawDspBlock {
+        code_span: SimpleSpan,
         span: SimpleSpan,
     },
 }
@@ -628,6 +641,24 @@ fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
             DspNode::LfoCall { waveform, args: convert_named_args(args, src), span }
         }
 
+        // ── Phase 9: Noise generator ────────────────────────────────────────
+
+        RawDspNode::NoiseCall { noise_type_span, span } => {
+            let nt_str = &src[noise_type_span.start..noise_type_span.end];
+            let noise_type = match nt_str {
+                "pink" => NoiseType::Pink,
+                _ => NoiseType::White, // default to white
+            };
+            DspNode::NoiseCall { noise_type, span }
+        }
+
+        // ── Phase 9: raw_dsp escape hatch ───────────────────────────────────
+
+        RawDspNode::RawDspBlock { code_span, span } => {
+            let code = src[code_span.start..code_span.end].to_string();
+            DspNode::RawDspBlock { code, span }
+        }
+
     }
 }
 
@@ -674,7 +705,9 @@ fn node_span(node: &DspNode) -> SimpleSpan {
         | DspNode::LfoCall { span, .. }
         | DspNode::EnvFollowerCall { span, .. }
         | DspNode::AllpassCall { span, .. }
-        | DspNode::WaveshaperCall { span, .. } => *span,
+        | DspNode::WaveshaperCall { span, .. }
+        | DspNode::NoiseCall { span, .. }
+        | DspNode::RawDspBlock { span, .. } => *span,
     }
 }
 
@@ -1199,6 +1232,48 @@ where
             span: e.span(),
         });
 
+    // `noise white` or `noise pink` — noise generator (Phase 9 DSP-11)
+    // "noise" and "white"/"pink" are both SnakeIdent tokens.
+    // Structurally: SnakeIdent + SnakeIdent (NO parens) — unique because lfo_call
+    // requires parens after the second SnakeIdent. Must be tried AFTER lfo_call
+    // (which has higher specificity: SnakeIdent + SnakeIdent + '(' ... ) but BEFORE
+    // gain_call/adsr_call (which start with SnakeIdent + '(' ...).
+    let noise_call = just(Token::SnakeIdent) // "noise"
+        .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // "white" or "pink"
+        .map_with(|noise_type_span, e| RawDspNode::NoiseCall {
+            noise_type_span,
+            span: e.span(),
+        });
+
+    // `raw_dsp { ... }` — verbatim Rust code escape hatch (SAFE-01)
+    // "raw_dsp" is a SnakeIdent, followed by a brace-balanced block.
+    // Structurally: SnakeIdent + LBrace + ... + RBrace.
+    //
+    // Simplified approach: consumes all non-brace tokens between { and }.
+    // Nested braces in raw_dsp code are not supported in this parser phase —
+    // only flat Rust statements without nested {} are allowed.
+    //
+    // Note: placed AFTER split_block in choice() order. split_block has stricter
+    // inner syntax (requires `let` bindings), so it's tried first. When split
+    // fails (inner content isn't `let` bindings), chumsky backtracks and tries
+    // raw_dsp_call which accepts any brace content.
+    //
+    // Span strategy: capture the opening brace span and closing brace span separately,
+    // then derive code_span as (open.end .. close.start). This gives exact byte offsets
+    // for the raw code content between the braces.
+    // Token filter: match any token except LBrace and RBrace.
+    // Used to consume the flat content inside raw_dsp { ... } blocks.
+    let not_brace = any().filter(|tok: &Token| !matches!(tok, Token::LBrace | Token::RBrace));
+
+    let raw_dsp_call = just(Token::SnakeIdent) // "raw_dsp"
+        .ignore_then(just(Token::LBrace).map_with(|_, e| e.span()))
+        .then_ignore(not_brace.repeated())
+        .then(just(Token::RBrace).map_with(|_, e| e.span()))
+        .map_with(|(open_span, close_span): (SimpleSpan, SimpleSpan), e| RawDspNode::RawDspBlock {
+            code_span: SimpleSpan::from(open_span.end..close_span.start),
+            span: e.span(),
+        });
+
     // `input` or `input.left` / `input.right`
     let input_ref = just(Token::Input)
         .ignore_then(
@@ -1415,11 +1490,20 @@ where
                         RawDspNode::ParamRef { name_span: span, span }
                     });
 
+                // `noise white` or `noise pink` inside split block
+                let inner_noise = just(Token::SnakeIdent) // "noise"
+                    .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+                    .map_with(|noise_type_span, e| RawDspNode::NoiseCall {
+                        noise_type_span,
+                        span: e.span(),
+                    });
+
                 let inner_dsp_node = choice((
                     inner_filter,
                     inner_delay,
                     inner_osc,
-                    inner_lfo,        // lfo sine(...) — Phase 9, before gain/adsr
+                    inner_lfo,        // lfo sine(...) — Phase 9, before noise/gain/adsr
+                    inner_noise,      // noise white/pink — Phase 9, after lfo (which has parens)
                     inner_gain,
                     inner_adsr,
                     inner_input,
@@ -1496,10 +1580,12 @@ where
         osc_call,
         feedback_call,    // feedback(binding) — Phase 8, uses Token::Feedback
         dc_blocker_call,  // dc_blocker — Phase 8, uses Token::DcBlocker
-        split_block,      // split { ... } — must try before fn_call (both start with SnakeIdent)
+        split_block,      // split { let ... } — must try before raw_dsp (both SnakeIdent+LBrace, but split has stricter inner syntax)
+        raw_dsp_call,     // raw_dsp { ... } — Phase 9, SnakeIdent+LBrace, catches arbitrary brace content after split fails
         fn_call_3_args,   // mix(a, b, c) — must try 3-arg before 2-arg
         fn_call_2_args,   // add(a, b) / multiply(a, b)
-        lfo_call,         // lfo sine(...) — Phase 9, SnakeIdent+SnakeIdent+(named_args), must try before gain/adsr
+        lfo_call,         // lfo sine(...) — Phase 9, SnakeIdent+SnakeIdent+(named_args), must try before noise/gain/adsr
+        noise_call,       // noise white/pink — Phase 9, SnakeIdent+SnakeIdent (no parens), must try after lfo (which has parens) but before gain/adsr
         gain_call,
         adsr_call,
         input_ref,

@@ -19,6 +19,7 @@ pub mod template;
 
 pub use emit::{emit_params_from_decls, emit_plugin, emit_plugin_au, emit_process_from_sfg};
 
+use sequins_ir::node::SfgNode;
 use sequins_ir::SfgGraph;
 use std::fs;
 use std::path::Path;
@@ -82,11 +83,17 @@ fn write_project_with_options(graph: &SfgGraph, output_dir: &Path, au: bool) -> 
         template::cargo_config_toml(),
     )?;
 
+    // Detect SFG features for conditional Cargo.toml dependencies.
+    let indexed_nodes = graph.schedule_connected_nodes_indexed();
+    let has_noise = indexed_nodes.iter().any(|(_, n)| matches!(n, SfgNode::Noise(_)));
+    let has_raw_dsp = indexed_nodes.iter().any(|(_, n)| matches!(n, SfgNode::RawDsp { .. }));
+
     // Write Cargo.toml (top-level workspace + plugin crate config).
     // When au=true, includes clap-wrapper dependency for AUv2 format output.
+    // When has_noise=true, includes rand dependency for SmallRng noise generation.
     fs::write(
         output_dir.join("Cargo.toml"),
-        template::cargo_toml(&crate_name, au),
+        template::cargo_toml_with_features(&crate_name, au, has_noise, has_raw_dsp),
     )?;
 
     // Write bundler.toml (maps crate name to .vst3 display name).

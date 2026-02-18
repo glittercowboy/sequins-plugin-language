@@ -22,7 +22,7 @@ pub use ast::{
     // Phase 3
     TestAssertion, TestDecl, TestSignal,
     // Phase 4
-    ChainExpr, DspNode, FilterMode, LetBinding, ParamDecl, ParamUnit, ParamsBlock,
+    ChainExpr, DspNode, FilterMode, LetBinding, NoiseType, ParamDecl, ParamUnit, ParamsBlock,
     ProcessBlock, ProcessStatement, Waveform,
 };
 pub use parser::parse;

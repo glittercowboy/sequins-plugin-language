@@ -29,8 +29,9 @@ pub use graph::{EdgeKind, SfgGraph};
 pub use lower::{derive_display_name, lower};
 pub use node::{
     DelayNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode, GainNode, IrParamDecl,
-    OscillatorNode, SfgNode, Waveform,
+    NoiseNode, NoiseType, OscillatorNode, SfgNode, Waveform,
 };
 pub use validate::{
-    graph_validate, validate_dc_blocker, validate_feedback_loops, validate_signal_types, SignalType,
+    graph_validate, validate_dc_blocker, validate_feedback_loops, validate_raw_dsp_rt_safety,
+    validate_raw_dsp_warning, validate_signal_types, SignalType,
 };

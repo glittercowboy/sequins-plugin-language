@@ -19,7 +19,7 @@ use std::fs;
 use std::path::Path;
 
 use sequins_diagnostics::render_text as render_diagnostics;
-use sequins_ir::{graph_validate, lower};
+use sequins_ir::{graph_validate, lower, validate_raw_dsp_rt_safety, validate_raw_dsp_warning};
 use sequins_parser::{TestAssertion, TestDecl, TestSignal};
 use sequins_sim::{
     assertions::AssertionKind,
@@ -71,8 +71,14 @@ pub fn run_test(sqns_path: &Path, json: bool) -> Result<(), Box<dyn std::error::
     // ── Step 5: Lower plugin to SFG IR ────────────────────────────────────────
     let graph = lower(&typed, filename);
 
-    // ── Step 6: Validate the graph (cycle detection) ──────────────────────────
-    let validate_bag = graph_validate(&graph);
+    // ── Step 6: Validate the graph (cycle detection + RT-safety) ──────────────
+    let mut validate_bag = graph_validate(&graph);
+
+    // SAFE-01: Emit W0002 warning for every raw_dsp block.
+    validate_raw_dsp_warning(&graph, &mut validate_bag);
+
+    // SAFE-02: RT-safety static analysis — E0600 for allocation patterns in raw_dsp.
+    validate_raw_dsp_rt_safety(&graph, &mut validate_bag);
 
     if validate_bag.has_errors() {
         let rendered = render_diagnostics(&validate_bag, &src, filename)?;

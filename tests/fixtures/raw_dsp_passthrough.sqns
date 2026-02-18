@@ -1,0 +1,21 @@
+// raw_dsp_passthrough.sqns — raw_dsp escape hatch fixture for Phase 9 verification
+// Verifies raw_dsp parsing, IR lowering, codegen injection points, and simulation pass-through.
+// W0002 warning should be emitted for the raw_dsp block.
+
+plugin RawDspHalf {
+    input stereo
+    output stereo
+}
+
+process {
+    input -> raw_dsp {
+        let raw_out_l = raw_in_l * 0.5;
+        let raw_out_r = raw_in_r * 0.5;
+    } -> output
+}
+
+test passthrough {
+    signal impulse
+    assert signal_nonzero
+    assert no_denormals
+}

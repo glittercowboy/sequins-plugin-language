@@ -216,6 +216,32 @@ pub struct WaveshaperNode {
     pub span: SimpleSpan,
 }
 
+/// Noise generator type for `noise` DSP nodes.
+///
+/// Phase 9 (DSP-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoiseType {
+    /// White noise — uniform random samples via SmallRng
+    White,
+    /// Pink noise — Paul Kellett's 3-term approximation
+    Pink,
+}
+
+/// A noise generator node in the SFG.
+///
+/// Source node (no input signal, no params). White noise uses SmallRng
+/// (stack-allocated, not thread_rng). Pink noise uses Paul Kellett's 3-term
+/// approximation on top of white noise.
+///
+/// Phase 9 (DSP-11).
+#[derive(Debug, Clone)]
+pub struct NoiseNode {
+    /// Noise type (fixed at declaration time)
+    pub noise_type: NoiseType,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
 /// A feedback source node reading from the previous process() call's output.
 ///
 /// The Feedback node has zero Signal-edge predecessors in the DAG.
@@ -326,6 +352,20 @@ pub enum SfgNode {
     /// Triggers COMP-01 auto-insertion of DcBlocker.
     Waveshaper(WaveshaperNode),
 
+    /// A noise generator node (DSP-11). White or pink noise source.
+    /// SmallRng per-instance (stack-allocated, not thread_rng).
+    Noise(NoiseNode),
+
+    /// A raw_dsp escape hatch node (SAFE-01). Verbatim Rust code injection.
+    /// Injection point variables: raw_in_l, raw_in_r, raw_out_l, raw_out_r.
+    /// W0002 warning emitted for every raw_dsp block.
+    RawDsp {
+        /// Verbatim Rust code between the braces
+        code: String,
+        /// Source byte span for error reporting
+        span: SimpleSpan,
+    },
+
     // ── Phase 8: Feedback mechanism ──────────────────────────────────────────
 
     /// A feedback source node — reads the previous process() call's output of a named bus.
@@ -378,6 +418,8 @@ impl SfgNode {
             SfgNode::EnvFollower(_) => "env_follower",
             SfgNode::Allpass(_) => "allpass",
             SfgNode::Waveshaper(_) => "waveshaper",
+            SfgNode::Noise(_) => "noise",
+            SfgNode::RawDsp { .. } => "raw_dsp",
             SfgNode::Feedback(_) => "feedback",
             SfgNode::DcBlocker { .. } => "dc_blocker",
         }
@@ -405,6 +447,8 @@ impl SfgNode {
             SfgNode::EnvFollower(n) => n.span,
             SfgNode::Allpass(n) => n.span,
             SfgNode::Waveshaper(n) => n.span,
+            SfgNode::Noise(n) => n.span,
+            SfgNode::RawDsp { span, .. } => *span,
             SfgNode::Feedback(n) => n.span,
             SfgNode::DcBlocker { span, .. } => *span,
         }
