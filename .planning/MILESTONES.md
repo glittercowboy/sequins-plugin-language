@@ -25,3 +25,28 @@
 
 ---
 
+
+## v1.1 Ship-Ready Language (Shipped: 2026-02-18)
+
+**Phases:** 5 | **Plans:** 15 | **Requirements:** 25/25
+**Lines of code:** 14,528 Rust + 395 Sequins | **v1.1 delta:** +8,297 / -340 lines across 68 files
+**Timeline:** 2026-02-17 → 2026-02-18 (2 days)
+
+**Delivered:** Complete effects programming language — parallel routing, feedback, six new DSP primitives, three plugin formats (VST3 + CLAP + AU), raw Rust escape hatch, and RT-safety enforcement.
+
+**Key accomplishments:**
+1. Named-bus codegen model with position-indexed state fields — foundation for parallel routing
+2. Parallel signal routing (split/merge), signal math (mix/add/multiply), and true dry/wet fix
+3. Feedback mechanism with compiler-enforced 1-sample delay and algebraic loop detection (E0321)
+4. Six new DSP primitives: LFO (4 waveforms), envelope follower, allpass, waveshaper, DC blocker, noise
+5. `raw_dsp {}` escape hatch with static RT-safety analysis (E0600), AUv2 format output, latency declaration
+6. CLAP + AU format output — triples DAW coverage (VST3 + CLAP + AUv2)
+7. Reference plugin exercising all v1.1 features validated in Logic Pro + Ableton
+
+**Tech debt accepted:**
+- `sequins test` missing 3 validation passes present in `sequins build` (test/build parity gap)
+- W0001/W0002 warnings only visible in `--verbose` mode
+- SAFE-02 provides source-location spans instead of runtime stack traces
+
+---
+
