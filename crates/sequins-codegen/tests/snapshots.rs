@@ -482,3 +482,90 @@ fn test_emit_plugin_phase4_dispatch() {
         "Phase 4 plugin must declare 'freq' FloatParam, got:\n{output}"
     );
 }
+
+/// Helper: build a Phase 4 SfgGraph with two lowpass filters in the process block.
+///
+/// Tests that two filters of the same type in one process block produce distinct
+/// state field names via position indexing (n{a}_biquad_* and n{b}_biquad_*),
+/// preventing Rust compile errors from duplicate field names.
+///
+/// Process chain: input -> filter lp(freq) -> filter hp(freq2) -> output
+fn make_dual_filter_graph() -> sequins_ir::SfgGraph {
+    let src = r#"plugin DualFilterPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param freq: Hz = 1000 [20..20000]
+    param freq2: Hz = 2000 [20..20000]
+}
+
+process {
+    input -> filter lp(freq: freq, q: 0.7) -> filter hp(freq: freq2, q: 0.7) -> output
+}"#;
+    let (typed_opt, bag) = sequins_types::check(src, "dual_filter.sqns");
+    assert!(
+        !bag.has_errors(),
+        "test setup failed: dual filter source has type errors: {:?}",
+        bag.diagnostics()
+    );
+    let typed = typed_opt.expect("test setup failed: no TypedAst");
+    sequins_ir::lower(&typed, "dual_filter.sqns")
+}
+
+/// Verify that two filters of the same type in one process block compile without
+/// state field name collision.
+///
+/// Phase 6 Success Criterion #2: Multiple instances of the same DSP node type
+/// (e.g., two biquad filters) in one process block must produce distinct struct
+/// fields — n{a}_biquad_x1_l and n{b}_biquad_x1_l with different position indices.
+///
+/// Without position indexing, both filters would emit `biquad_x1_l: f32` causing
+/// a Rust compile error in the generated plugin. This test proves the indexing fix works.
+#[test]
+fn test_two_filters_no_collision() {
+    let graph = make_dual_filter_graph();
+    let output = emit_plugin(&graph);
+    insta::assert_snapshot!("two_filters_no_collision", output);
+
+    // Both position-indexed biquad state fields must be present in the struct definition.
+    // Positions may be 1 and 2 (with input at 0 and output at 3).
+    assert!(
+        output.contains("n1_biquad_x1_l"),
+        "dual-filter plugin must have n1_biquad_x1_l state field, got:\n{output}"
+    );
+    assert!(
+        output.contains("n2_biquad_x1_l"),
+        "dual-filter plugin must have n2_biquad_x1_l state field, got:\n{output}"
+    );
+
+    // Each field must appear exactly once — no duplicate state fields.
+    let n1_count = output.matches("n1_biquad_x1_l: f32").count();
+    let n2_count = output.matches("n2_biquad_x1_l: f32").count();
+    assert_eq!(
+        n1_count, 1,
+        "n1_biquad_x1_l must appear exactly once in struct definition, found {} times",
+        n1_count
+    );
+    assert_eq!(
+        n2_count, 1,
+        "n2_biquad_x1_l must appear exactly once in struct definition, found {} times",
+        n2_count
+    );
+
+    // Named-bus output variables for both filter nodes must appear in the process body.
+    assert!(
+        output.contains("n1_out_l"),
+        "dual-filter plugin must have n1_out_l named bus in process body, got:\n{output}"
+    );
+    assert!(
+        output.contains("n2_out_l"),
+        "dual-filter plugin must have n2_out_l named bus in process body, got:\n{output}"
+    );
+
+    assert!(
+        !output.contains("Mutex"),
+        "generated code must not contain Mutex, got:\n{output}"
+    );
+}
