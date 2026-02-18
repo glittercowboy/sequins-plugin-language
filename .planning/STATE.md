@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 8 — Feedback Mechanism
-Plan: 1 of 3 complete (08-01 done)
-Status: Phase 8 in progress — Plan 2 next
-Last activity: 2026-02-18 — 08-01 complete (EdgeKind IR foundation + validate_feedback_loops() E0321 algebraic loop detection — ROUTE-06 satisfied)
+Plan: 2 of 3 complete (08-01, 08-02 done)
+Status: Phase 8 in progress — Plan 3 next
+Last activity: 2026-02-17 — 08-02 complete (feedback codegen + DC blocker IIR + sample-major simulation + feedback_delay.sqns fixture — ROUTE-05 satisfied)
 
 **Progress bar:** Phase 7 of 10 (Phases 1-6 complete, Phases 7-10 pending)
 
@@ -45,6 +45,7 @@ Last activity: 2026-02-18 — 08-01 complete (EdgeKind IR foundation + validate_
 | Phase 07 P04 | 6 | 2 tasks | 5 files |
 | Phase 07 P03 | 10 | 2 tasks | 11 files |
 | Phase 08-feedback-mechanism P01 | 8 | 2 tasks | 7 files |
+| Phase 08-feedback-mechanism P02 | 35 | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -137,6 +138,9 @@ Recent decisions affecting current work:
 - [Phase 07-03]: Mix/Add/Multiply handled in simulate() before process_node() — need individual predecessor signals for correct crossfade/add/multiply semantics; process_node() API unchanged
 - [Phase 07-03]: emit_process_from_sfg() uses schedule_connected_with_idx() loop — provides NodeIndex for predecessors() calls on all nodes; idx_to_pos map replaces pos-1 assumption for Output and all other nodes
 - [Phase 08-feedback-mechanism]: EdgeKind(Signal|Feedback) on StableDiGraph edges; schedule()/predecessors()/graph_validate() use EdgeFiltered signal-only views; feedback_predecessors() is additive; validate_feedback_loops() emits E0321 for algebraic loops (ROUTE-06)
+- [Phase 08-02]: Feedback write-back emitted at END of sample loop (after all DSP nodes) — ensures source node output computed before feedback state update; this is the ROUTE-05 1-sample-delay guarantee
+- [Phase 08-02]: Token::Feedback conflicts with named arg key in delay(feedback: param) — fixed by accepting Token::Feedback in named_arg_key choice() parser
+- [Phase 08-02]: Sample-major loop (outer=sample, inner=nodes) activated only when Feedback nodes present — simulate_node_major() (existing behavior) unchanged for non-feedback graphs
 
 ### v1.1 Architecture Decisions
 
@@ -165,7 +169,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-02-18
-Stopped at: Completed 08-01-PLAN.md (EdgeKind IR foundation + validate_feedback_loops() E0321 algebraic loop detection — ROUTE-06 satisfied) — Phase 8 Plan 1 of 3
-Resume file: .planning/phases/08-feedback-mechanism/08-02-PLAN.md (Phase 8 next)
-Resume file: .planning/phases/07-parallel-routing-and-signal-math/07-04-PLAN.md (Phase 7 next)
+Last session: 2026-02-17
+Stopped at: Completed 08-02-PLAN.md (feedback codegen + DC blocker IIR + sample-major simulation — ROUTE-05 satisfied) — Phase 8 Plan 2 of 3
+Resume file: .planning/phases/08-feedback-mechanism/08-03-PLAN.md (Phase 8 Plan 3 next)
