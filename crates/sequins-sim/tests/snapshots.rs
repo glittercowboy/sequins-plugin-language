@@ -268,6 +268,11 @@ fn test_render_text_pass_snapshot() {
     ];
     let result = run_tests(&graph, &tests);
     let text = render_text(&result);
+    // Normalize elapsed time to avoid flaky snapshots (timing varies 0-1ms)
+    let text = regex::Regex::new(r"\(\d+ms\)")
+        .unwrap()
+        .replace_all(&text, "(Xms)")
+        .to_string();
     // Snapshot the text output for pass case
     insta::assert_snapshot!("render_text_pass", text);
 }
@@ -290,6 +295,11 @@ fn test_render_text_fail_snapshot() {
     ];
     let result = run_tests(&graph, &tests);
     let text = render_text(&result);
+    // Normalize elapsed time to avoid flaky snapshots
+    let text = regex::Regex::new(r"\(\d+ms\)")
+        .unwrap()
+        .replace_all(&text, "(Xms)")
+        .to_string();
     // Snapshot the text output for fail case
     insta::assert_snapshot!("render_text_fail", text);
 }
@@ -310,6 +320,11 @@ fn test_render_json_snapshot() {
     // Verify it's valid JSON
     let _: serde_json::Value = serde_json::from_str(&json_str)
         .expect("render_json must produce valid JSON");
+    // Normalize elapsed_ms to avoid flaky snapshots
+    let json_str = regex::Regex::new(r#""elapsed_ms":\d+"#)
+        .unwrap()
+        .replace_all(&json_str, r#""elapsed_ms":0"#)
+        .to_string();
     insta::assert_snapshot!("render_json", json_str);
 }
 

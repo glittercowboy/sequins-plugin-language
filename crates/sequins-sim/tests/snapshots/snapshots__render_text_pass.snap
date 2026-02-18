@@ -2,4 +2,4 @@
 source: crates/sequins-sim/tests/snapshots.rs
 expression: text
 ---
-2/2 tests passed (0ms)
+2/2 tests passed (Xms)

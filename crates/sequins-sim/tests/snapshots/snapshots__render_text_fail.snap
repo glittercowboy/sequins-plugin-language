@@ -2,7 +2,7 @@
 source: crates/sequins-sim/tests/snapshots.rs
 expression: text
 ---
-1/2 tests passed (0ms)
+1/2 tests passed (Xms)
 
   ✗ silence_wrong_nonzero
     signal_nonzero failed at sample 0
