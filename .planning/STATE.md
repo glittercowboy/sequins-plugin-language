@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 6 — IR Foundation and Codegen Refactor
-Plan: 1 of 2 complete (06-01 done, 06-02 pending)
-Status: In progress
-Last activity: 2026-02-17 — 06-01 complete (QUAL-01 regression guard + indexed schedule API)
+Plan: 2 of 2 complete (06-01 done, 06-02 done)
+Status: Phase 6 complete
+Last activity: 2026-02-17 — 06-02 complete (named-bus codegen refactor + two-filter collision test)
 
 **Progress bar:** Phase 6 of 10 (Phases 1-5 complete, Phases 6-10 pending)
 
@@ -39,6 +39,7 @@ Last activity: 2026-02-17 — 06-01 complete (QUAL-01 regression guard + indexed
 
 *Updated after each plan completion*
 | Phase 06-ir-foundation-codegen-refactor P01 | 6 | 2 tasks | 4 files |
+| Phase 06-ir-foundation-codegen-refactor P02 | 18 | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -115,6 +116,8 @@ Recent decisions affecting current work:
 - [Phase 05]: osc_adsr.sqns uses declared params (not literals in named args) — codegen reads self.params.{name}.smoothed.next() so params must be declared in the params block
 - [06-01]: QUAL-01 snapshots accepted at plan start — ground truth before any v1.1 codegen changes touch emit.rs; emit_from_fixture() helper drives full .sqns → emit_plugin() pipeline
 - [06-01]: schedule_connected_nodes_indexed() reuses filter predicate from schedule_connected_nodes() with .enumerate() — no new filtering logic, position sequencing is correct by construction
+- [Phase 06-ir-foundation-codegen-refactor]: run_adsr() changed to static fn taking &mut state refs — avoids borrow checker conflict with indexed struct fields; callers use Self::run_adsr()
+- [Phase 06-ir-foundation-codegen-refactor]: signal_l/signal_r replaced by per-node named buses n{pos}_out_l/r — foundation for Phase 7 parallel routing
 
 ### v1.1 Architecture Decisions
 
@@ -144,5 +147,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-17
-Stopped at: Completed 06-01-PLAN.md (QUAL-01 regression guard + indexed schedule API)
-Resume file: .planning/phases/06-ir-foundation-codegen-refactor/06-02-PLAN.md
+Stopped at: Completed 06-02-PLAN.md (named-bus codegen refactor + two-filter collision test) — Phase 6 complete
+Resume file: .planning/phases/07-parallel-routing/07-01-PLAN.md (Phase 7 next)
