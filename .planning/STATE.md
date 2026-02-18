@@ -9,12 +9,12 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 
 ## Current Position
 
-Phase: 9 — DSP Primitives, raw_dsp, RT-Safety, AU, Latency
-Plan: 4 of 4 complete (09-01 + 09-02 + 09-03 + 09-04 done) -- PHASE 9 COMPLETE
-Status: Plan 09-04 complete (DSP-11/SAFE-01/SAFE-02/SAFE-03) — noise generator, raw_dsp, RT-safety
-Last activity: 2026-02-18 — 09-04 complete (noise + raw_dsp + RT-safety)
+Phase: 10 — Regression Hardening and Reference Plugin
+Plan: 1 of 2 complete (10-01 done)
+Status: Plan 10-01 complete (snapshot audit + POC-02 reference plugin fixture + codegen snapshot locked)
+Last activity: 2026-02-18 — 10-01 complete (snapshot regression audit + reference plugin)
 
-**Progress bar:** Phase 9 of 10 (Phases 1-9 complete, Phase 10 pending)
+**Progress bar:** Phase 10 of 10 (Phases 1-9 complete, Phase 10 in progress — 1 of 2 plans done)
 
 ## Performance Metrics
 
@@ -50,6 +50,7 @@ Last activity: 2026-02-18 — 09-04 complete (noise + raw_dsp + RT-safety)
 | Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P02 | 10 | 2 tasks | 9 files |
 | Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P03 | 8 | 2 tasks | 10 files |
 | Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P04 | 25 | 3 tasks | 15 files |
+| Phase 10 P01 | 4 | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -151,6 +152,8 @@ Recent decisions affecting current work:
 - [Phase 09]: clap-wrapper dep is conditional on --au flag — never added to default VST3/CLAP builds
 - [Phase 09]: Info.plist subtype derived from first 4 chars of plugin name (padded to 4) — simple and deterministic without hashing
 - [Phase 09]: auval -v aufx Gain Seqn: AU VALIDATION SUCCEEDED — clap-wrapper-rs 0.2.1 + pinned nih-plug rev are compatible
+- [Phase 10]: env_follower connected via multiply(shaped, envelope) to ensure it appears in schedule_connected_nodes_indexed() — disconnected nodes are filtered by has_edges predicate
+- [Phase 10]: ms (lowercase) used for millisecond params in reference plugin — parser maps 'ms' to ParamUnit::Ms; 'Ms' (PascalIdent) falls through to Linear
 
 ### v1.1 Architecture Decisions
 
@@ -180,5 +183,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 09-04-PLAN.md (DSP-11/SAFE-01/SAFE-02/SAFE-03 — noise, raw_dsp, RT-safety) -- Phase 9 complete
-Resume file: .planning/phases/10-*/10-01-PLAN.md (Phase 10 next)
+Stopped at: Completed 10-01-PLAN.md (snapshot audit + POC-02 reference plugin fixture + codegen snapshot locked)
+Resume file: .planning/phases/10-*/10-02-PLAN.md (Plan 10-02: DAW validation next)
