@@ -161,6 +161,7 @@ pub struct IrParamDecl {
 ///
 /// Phase 3: Gain + Output
 /// Phase 4: + Input, Filter, Delay, Oscillator, Envelope
+/// Phase 7: + Mix, Add, Multiply (signal math for parallel routing)
 #[derive(Debug, Clone)]
 pub enum SfgNode {
     /// A gain processing node. Wraps the gain-specific metadata for codegen.
@@ -184,6 +185,41 @@ pub enum SfgNode {
     Oscillator(OscillatorNode),
     /// An ADSR envelope node (Phase 4).
     Envelope(EnvelopeNode),
+
+    // ── Phase 7: Signal math nodes for parallel routing ──────────────────────
+
+    /// A mix (crossfade) node merging two signal paths.
+    ///
+    /// Computes: a*(1-amount) + b*amount. Two predecessor edges (a signal and b signal).
+    /// `amount_param` is a declared parameter name with range 0..1.
+    /// At amount=0 → fully a. At amount=1 → fully b.
+    Mix {
+        /// Name of the parameter controlling the crossfade amount (0..1)
+        amount_param: String,
+        /// Source byte span for error reporting
+        span: SimpleSpan,
+    },
+
+    /// An add node summing two signal paths.
+    ///
+    /// Computes: out_l = a_l + b_l, out_r = a_r + b_r. Two predecessor edges.
+    /// Used for parallel path merging (ROUTE-03).
+    Add {
+        /// Source byte span for error reporting
+        span: SimpleSpan,
+    },
+
+    /// A multiply node modulating one signal by another or by a parameter.
+    ///
+    /// Computes: out = signal * modulator.
+    /// Two predecessor edges if modulator is a signal bus, one if it's a parameter.
+    Multiply {
+        /// If modulator is a declared param (not a signal bus), its name is stored here.
+        /// If modulator is a signal bus (let binding), this is None (two predecessor edges).
+        modulator_param: Option<String>,
+        /// Source byte span for error reporting
+        span: SimpleSpan,
+    },
 }
 
 impl SfgNode {
@@ -199,6 +235,9 @@ impl SfgNode {
             SfgNode::Delay(_) => "delay",
             SfgNode::Oscillator(_) => "oscillator",
             SfgNode::Envelope(_) => "envelope",
+            SfgNode::Mix { .. } => "mix",
+            SfgNode::Add { .. } => "add",
+            SfgNode::Multiply { .. } => "multiply",
         }
     }
 
@@ -217,6 +256,9 @@ impl SfgNode {
             SfgNode::Delay(n) => n.span,
             SfgNode::Oscillator(n) => n.span,
             SfgNode::Envelope(n) => n.span,
+            SfgNode::Mix { span, .. } => *span,
+            SfgNode::Add { span } => *span,
+            SfgNode::Multiply { span, .. } => *span,
         }
     }
 }

@@ -205,6 +205,50 @@ impl SfgGraph {
     pub fn node_data(&self, idx: NodeIndex) -> Option<&SfgNode> {
         self.dag.node_weight(idx)
     }
+
+    /// Returns a map from NodeIndex to schedule position for connected nodes.
+    ///
+    /// Used by codegen to resolve predecessor positions when emitting code for
+    /// multi-predecessor nodes (Mix, Add, Multiply). The schedule position maps
+    /// directly to the `n{pos}_out_l/r` named bus variable in generated code.
+    ///
+    /// Unconnected nodes (synthetic placeholder gain nodes) are excluded.
+    ///
+    /// # Panics
+    /// Panics if the graph contains a cycle (see schedule()).
+    pub fn node_to_position(&self) -> std::collections::HashMap<NodeIndex, usize> {
+        self.schedule()
+            .into_iter()
+            .filter(|&idx| {
+                self.dag.edges(idx).next().is_some()
+                    || self.dag.edges_directed(idx, petgraph::Direction::Incoming).next().is_some()
+            })
+            .enumerate()
+            .map(|(pos, idx)| (idx, pos))
+            .collect()
+    }
+
+    /// Returns the connected schedule with (position, NodeIndex, &SfgNode) triples.
+    ///
+    /// Used by codegen to iterate the schedule while also having access to NodeIndex
+    /// for predecessor lookups on multi-fan-in nodes (Mix, Add, Multiply).
+    ///
+    /// Unconnected nodes (synthetic placeholder gain nodes) are excluded.
+    ///
+    /// # Panics
+    /// Panics if the graph contains a cycle (see schedule()).
+    pub fn schedule_connected_with_idx(&self) -> Vec<(usize, NodeIndex, &SfgNode)> {
+        self.schedule()
+            .into_iter()
+            .filter(|&idx| {
+                self.dag.edges(idx).next().is_some()
+                    || self.dag.edges_directed(idx, petgraph::Direction::Incoming).next().is_some()
+            })
+            .map(|idx| (idx, self.dag.node_weight(idx).expect("schedule() returned invalid NodeIndex")))
+            .enumerate()
+            .map(|(pos, (idx, node))| (pos, idx, node))
+            .collect()
+    }
 }
 
 // NOTE: SfgGraph no longer derives Serialize because StableDiGraph does not

@@ -845,6 +845,17 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                     body_lines.push(format!("    *out_r = n{pred}_out_r;"));
                 }
             }
+            // Phase 7 signal math nodes — codegen implemented in Plan 07-03.
+            // These produce placeholder pass-through output until Plan 03 lands.
+            SfgNode::Mix { .. } | SfgNode::Add { .. } | SfgNode::Multiply { .. } => {
+                body_lines.push(format!(
+                    "    // TODO(07-03): {} node n{pos} — codegen in Plan 07-03",
+                    node.label()
+                ));
+                // Pass-through: emit n{pos}_out_l/r as zero until Plan 03 codegen lands.
+                body_lines.push(format!("    let n{pos}_out_l = 0.0f32;"));
+                body_lines.push(format!("    let n{pos}_out_r = 0.0f32;"));
+            }
         }
     }
 

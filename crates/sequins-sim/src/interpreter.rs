@@ -385,6 +385,14 @@ impl SfgInterpreter {
                 // Pass-through: signal flows from the predecessor node to caller
                 input_signal.to_vec()
             }
+
+            // Phase 7 signal math nodes — simulation implemented in Plan 07-03.
+            // These pass through the input signal unchanged until Plan 03 sim lands.
+            SfgNode::Mix { .. } | SfgNode::Add { .. } | SfgNode::Multiply { .. } => {
+                // Pass-through: return input unchanged for now.
+                // Plan 07-03 will implement multi-predecessor signal mixing here.
+                input_signal.to_vec()
+            }
         }
     }
 }

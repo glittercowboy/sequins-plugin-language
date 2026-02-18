@@ -338,12 +338,78 @@ fn lower_chain_expr(
                 // Literal float in chain position — not a graph node, skip
                 continue;
             }
-            // Phase 7 signal math / routing nodes — lowering implemented in Phase 7 plans.
-            // For now, skip them so the IR continues to build cleanly for Phase 3/4 .sqns files.
-            DspNode::MixCall { .. }
-            | DspNode::AddCall { .. }
-            | DspNode::MultiplyCall { .. }
-            | DspNode::SplitBlock { .. } => {
+            // ── Phase 7: Signal math nodes — multi-predecessor DAG edges ────
+
+            DspNode::MixCall { a, b, amount, span } => {
+                // Create a Mix node. Connect both a and b as predecessors from named bindings.
+                // The Mix node does NOT inherit a chain predecessor edge — it reads from
+                // named bindings directly (use `continue` to skip automatic prev→this edge).
+                let mix_idx = dag.add_node(SfgNode::Mix {
+                    amount_param: amount.clone(),
+                    span: *span,
+                });
+
+                if let Some(&a_idx) = bindings.get(a.as_str()) {
+                    dag.add_edge(a_idx, mix_idx, ());
+                }
+                if let Some(&b_idx) = bindings.get(b.as_str()) {
+                    dag.add_edge(b_idx, mix_idx, ());
+                }
+
+                indices.push(mix_idx);
+                continue;
+            }
+
+            DspNode::AddCall { a, b, span } => {
+                // Create an Add node. Connect both a and b as predecessors.
+                let add_idx = dag.add_node(SfgNode::Add { span: *span });
+
+                if let Some(&a_idx) = bindings.get(a.as_str()) {
+                    dag.add_edge(a_idx, add_idx, ());
+                }
+                if let Some(&b_idx) = bindings.get(b.as_str()) {
+                    dag.add_edge(b_idx, add_idx, ());
+                }
+
+                indices.push(add_idx);
+                continue;
+            }
+
+            DspNode::MultiplyCall { signal, modulator, span } => {
+                // Determine if modulator is a signal bus (binding) or a parameter name.
+                // Check BEFORE creating the node to avoid borrow-after-move on `modulator`.
+                let modulator_is_binding = bindings.contains_key(modulator.as_str());
+                let modulator_param = if modulator_is_binding {
+                    None // modulator is a signal bus — two predecessor edges
+                } else {
+                    Some(modulator.clone()) // modulator is a declared param name
+                };
+
+                let mul_idx = dag.add_node(SfgNode::Multiply {
+                    modulator_param,
+                    span: *span,
+                });
+
+                // Always connect signal source
+                if let Some(&sig_idx) = bindings.get(signal.as_str()) {
+                    dag.add_edge(sig_idx, mul_idx, ());
+                }
+
+                // If modulator is a signal bus, connect it too
+                if modulator_is_binding {
+                    if let Some(&mod_idx) = bindings.get(modulator.as_str()) {
+                        dag.add_edge(mod_idx, mul_idx, ());
+                    }
+                }
+
+                indices.push(mul_idx);
+                continue;
+            }
+
+            DspNode::SplitBlock { .. } => {
+                // SplitBlock is desugared at the parser/AST level — it should never
+                // reach the IR lowering step. The parser's convert_raw_process_block()
+                // hoists split block bindings into the enclosing process block.
                 continue;
             }
         };
@@ -632,5 +698,189 @@ params {
         assert_eq!(derive_display_name("freq"), "Freq");
         assert_eq!(derive_display_name("q"), "Q");
         assert_eq!(derive_display_name("feedback"), "Feedback");
+    }
+
+    // ── Phase 7 TDD Tests ─────────────────────────────────────────────────────
+
+    /// Helper: lower source with process block
+    fn lower_process_source(src: &str) -> SfgGraph {
+        let (typed_opt, bag) = sequins_types::check(src, "test.sqns");
+        assert!(!bag.has_errors(), "test setup errors: {:?}", bag.diagnostics());
+        let typed = typed_opt.expect("test setup: no TypedAst");
+        lower(&typed, "test.sqns")
+    }
+
+    // ── TDD Test 6: mix(dry, wet, mix_amount) lowers to SfgNode::Mix with 2 predecessors ──
+
+    /// A process block with let bindings + mix() lowers to a DAG with:
+    ///   - Input, Filter, Mix, Output nodes
+    ///   - Input→Mix edge, Filter→Mix edge (both dry and wet are predecessors)
+    ///   - Mix node has amount_param = "mix_amount"
+    #[test]
+    fn test_mix_call_lowers_to_mix_node_with_predecessors() {
+        let graph = lower_process_source(r#"plugin DryWet {
+    input stereo
+    output stereo
+}
+
+params {
+    param mix_amount: = 0.5 [0..1]
+}
+
+process {
+    let dry = input
+    let wet = input -> filter lp(freq: mix_amount, q: 0.7)
+    mix(dry, wet, mix_amount) -> output
+}"#);
+
+        // Find the Mix node
+        let mix_node = graph.dag.node_weights()
+            .find_map(|n| if let SfgNode::Mix { .. } = n { Some(n) } else { None });
+
+        assert!(mix_node.is_some(), "DAG must contain an SfgNode::Mix node");
+
+        if let Some(SfgNode::Mix { amount_param, .. }) = mix_node {
+            assert_eq!(amount_param, "mix_amount", "Mix node must have amount_param = 'mix_amount'");
+        }
+
+        // Find the Mix node index and check it has 2 incoming edges
+        let mix_idx = graph.dag.node_indices()
+            .find(|&idx| matches!(graph.dag.node_weight(idx), Some(SfgNode::Mix { .. })));
+        assert!(mix_idx.is_some(), "Must find Mix node index");
+        let mix_idx = mix_idx.unwrap();
+
+        let predecessors = graph.predecessors(mix_idx);
+        assert_eq!(
+            predecessors.len(),
+            2,
+            "Mix node must have exactly 2 predecessor edges (dry and wet), got {}",
+            predecessors.len()
+        );
+
+        // Mix should have an outgoing edge to Output
+        let has_output_successor = graph.dag.neighbors(mix_idx)
+            .any(|succ| matches!(graph.dag.node_weight(succ), Some(SfgNode::Output { .. })));
+        assert!(has_output_successor, "Mix node must connect to Output node");
+    }
+
+    // ── TDD Test 7: add(a, b) lowers to SfgNode::Add with 2 predecessors ────
+
+    /// A process block with parallel filter paths + add() lowers to:
+    ///   - Input, Filter(Lp), Filter(Hp), Add, Output nodes
+    ///   - Filter(Lp) and Filter(Hp) both as predecessors of Add
+    #[test]
+    fn test_add_call_lowers_to_add_node_with_predecessors() {
+        let graph = lower_process_source(r#"plugin Parallel {
+    input stereo
+    output stereo
+}
+
+params {
+    param cutoff: Hz = 1000 [20..20000]
+}
+
+process {
+    let lp_path = input -> filter lp(freq: cutoff, q: 0.7)
+    let hp_path = input -> filter hp(freq: cutoff, q: 0.7)
+    add(lp_path, hp_path) -> output
+}"#);
+
+        // Find the Add node
+        let add_idx = graph.dag.node_indices()
+            .find(|&idx| matches!(graph.dag.node_weight(idx), Some(SfgNode::Add { .. })));
+        assert!(add_idx.is_some(), "DAG must contain an SfgNode::Add node");
+        let add_idx = add_idx.unwrap();
+
+        let predecessors = graph.predecessors(add_idx);
+        assert_eq!(
+            predecessors.len(),
+            2,
+            "Add node must have exactly 2 predecessor edges (lp_path and hp_path), got {}",
+            predecessors.len()
+        );
+
+        // Add should have an outgoing edge to Output
+        let has_output_successor = graph.dag.neighbors(add_idx)
+            .any(|succ| matches!(graph.dag.node_weight(succ), Some(SfgNode::Output { .. })));
+        assert!(has_output_successor, "Add node must connect to Output node");
+    }
+
+    // ── TDD Test 8: node_to_position() returns correct schedule positions ────
+
+    /// node_to_position() maps NodeIndex to 0-based schedule position.
+    /// For a filter chain (Input→Filter→Output), positions must be 0, 1, 2.
+    #[test]
+    fn test_node_to_position_returns_correct_positions() {
+        let graph = lower_process_source(r#"plugin FilterPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param freq: Hz = 1000 [20..20000]
+}
+
+process {
+    input -> filter lp(freq: freq, q: 0.7) -> output
+}"#);
+
+        let pos_map = graph.node_to_position();
+
+        // Connected nodes must have sequential positions
+        let connected = graph.schedule_connected_nodes();
+        assert_eq!(pos_map.len(), connected.len(), "node_to_position must cover all connected nodes");
+
+        // All positions must be in 0..connected.len()
+        for &pos in pos_map.values() {
+            assert!(
+                pos < connected.len(),
+                "position {} must be in 0..{}", pos, connected.len()
+            );
+        }
+
+        // Positions must be unique
+        let mut positions: Vec<usize> = pos_map.values().copied().collect();
+        positions.sort();
+        let unique_check: Vec<_> = positions.windows(2).filter(|w| w[0] == w[1]).collect();
+        assert!(unique_check.is_empty(), "node_to_position must return unique positions, duplicates: {:?}", unique_check);
+    }
+
+    // ── TDD Test 9: schedule_connected_with_idx() returns indexed schedule ───
+
+    /// schedule_connected_with_idx() returns (pos, NodeIndex, &SfgNode) triples.
+    /// For input → filter → output, positions must be 0, 1, 2 in order.
+    #[test]
+    fn test_schedule_connected_with_idx_returns_indexed_schedule() {
+        let graph = lower_process_source(r#"plugin FilterPlugin {
+    input stereo
+    output stereo
+}
+
+params {
+    param freq: Hz = 1000 [20..20000]
+}
+
+process {
+    input -> filter lp(freq: freq, q: 0.7) -> output
+}"#);
+
+        let indexed = graph.schedule_connected_with_idx();
+
+        assert!(indexed.len() >= 3, "Must have at least 3 connected nodes (Input, Filter, Output)");
+
+        // Positions must be sequential 0, 1, 2, ...
+        for (i, (pos, _idx, _node)) in indexed.iter().enumerate() {
+            assert_eq!(*pos, i, "Position at slot {} must be {}, got {}", i, i, pos);
+        }
+
+        // First node must be Input, last must be Output
+        assert!(
+            matches!(indexed[0].2, SfgNode::Input { .. }),
+            "First indexed node must be Input, got {:?}", indexed[0].2
+        );
+        assert!(
+            matches!(indexed[indexed.len() - 1].2, SfgNode::Output { .. }),
+            "Last indexed node must be Output, got {:?}", indexed[indexed.len() - 1].2
+        );
     }
 }
