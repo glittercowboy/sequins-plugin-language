@@ -79,28 +79,46 @@ pub fn run_build(
         eprintln!("[sequins] Lowering to IR...");
     }
 
-    let graph = sequins_ir::lower(&typed, filename);
+    // graph must be mutable: validate_dc_blocker() may insert DcBlocker nodes.
+    let mut graph = sequins_ir::lower(&typed, filename);
     let plugin_name = graph.plugin_name().to_string();
     let crate_name = graph.crate_name().to_string();
 
     // ------------------------------------------------------------------ //
-    // Step 3b: Graph validation (cycle detection + signal type check)     //
+    // Step 3b: Graph validation                                           //
     // ------------------------------------------------------------------ //
-    // graph_validate() runs cycle detection (E0500).
-    // validate_signal_types() enforces TYPE-02: control signals (osc/envelope)
-    // cannot route directly to audio output (E0420).
-    // Both must pass before codegen proceeds — invalid graphs must not emit code.
+    // Pipeline (in order):
+    //   1. graph_validate()          — cycle detection (E0500)
+    //   2. validate_signal_types()   — TYPE-02: control → audio output (E0420)
+    //   3. validate_feedback_loops() — ROUTE-06: algebraic loop detection (E0321)
+    //   4. validate_dc_blocker()     — COMP-01: auto-insert DcBlocker after feedback
+    //                                  paths lacking one; emits W0001 warning
+    //
+    // Steps 1-3 are error-checks: abort on has_errors().
+    // Step 4 is a warning pass: mutates graph, emits W0001, does NOT abort on warnings.
+    // Invalid graphs must not reach codegen.
     if verbose {
         eprintln!("[sequins] Validating signal flow graph...");
     }
 
     let mut graph_bag = sequins_ir::graph_validate(&graph);
     sequins_ir::validate_signal_types(&graph, &mut graph_bag);
+    sequins_ir::validate_feedback_loops(&graph, &mut graph_bag);
 
     if graph_bag.has_errors() {
         let rendered = render_text(&graph_bag, &src, filename)?;
         eprint!("{rendered}");
         return Err("Sequins compilation failed".into());
+    }
+
+    // COMP-01: auto-insert DC blockers. Mutates graph. Emits W0001 warnings.
+    // Runs AFTER error checks — only mutate a structurally-valid graph.
+    // Warnings do NOT abort the build (has_errors() returns false for warnings).
+    sequins_ir::validate_dc_blocker(&mut graph, &mut graph_bag);
+
+    if graph_bag.has_warnings() && verbose {
+        let rendered = render_text(&graph_bag, &src, filename)?;
+        eprint!("{rendered}");
     }
 
     // ------------------------------------------------------------------ //

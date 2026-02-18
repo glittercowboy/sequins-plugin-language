@@ -9,8 +9,14 @@
 //   TYPE-02: A control signal cannot be routed directly to audio output.
 //            Emits E0420 with a fix hint pointing to multiply().
 //
+// validate_dc_blocker() implements COMP-01:
+//   COMP-01: Auto-insert DcBlocker after Feedback paths that lack one.
+//            Emits W0001 warning when auto-insertion occurs.
+//            Waveshaper stub: Phase 9 will activate waveshaper check here.
+//
 // Error code range: E0500–E0549 (Graph phase, per diagnostic.rs scheme).
 // Error code E0420: signal type error (TypeChecker phase).
+// Warning code W0001: COMP-01 DC blocker auto-inserted (Graph phase).
 //
 // Always call graph_validate() before schedule() — schedule() panics on cycles.
 // The separation keeps schedule() simple (just toposort) and validation focused.
@@ -218,6 +224,125 @@ fn path_contains_delay(graph: &SfgGraph, start: petgraph::graph::NodeIndex) -> b
         }
         for pred_idx in graph.predecessors(idx) {
             stack.push(pred_idx);
+        }
+    }
+    false
+}
+
+// ── COMP-01: DC blocker auto-insertion ──────────────────────────────────────
+
+/// Validate that Feedback paths are followed by a DcBlocker node.
+///
+/// COMP-01: Feedback loops can accumulate DC offset — a common DSP bug that
+/// produces clicks, pops, or speaker damage. The DcBlocker is a first-order
+/// high-pass IIR that removes DC offset.
+///
+/// If no DcBlocker is present after a Feedback node's Signal output:
+///   - Auto-insert a DcBlocker node between the Feedback node and its successor.
+///   - Emit W0001 warning explaining the auto-insertion and how to suppress it.
+///
+/// If an explicit DcBlocker already follows the Feedback node (user-supplied):
+///   - Do nothing. No warning emitted.
+///
+/// Phase 9 stub: Waveshaper paths will also be checked here. The stub is a
+/// no-op in Phase 8 — add SfgNode::Waveshaper arm when waveshaper lands.
+///
+/// # Mutability
+/// Takes `&mut SfgGraph` because it may add DcBlocker nodes and rewire edges.
+pub fn validate_dc_blocker(graph: &mut crate::graph::SfgGraph, bag: &mut DiagnosticBag) {
+    // Collect Feedback node indices first (can't mutate graph while iterating schedule).
+    // schedule() returns only signal-edge-connected nodes in topological order.
+    let feedback_indices: Vec<petgraph::graph::NodeIndex> = graph
+        .schedule()
+        .into_iter()
+        .filter(|&idx| matches!(graph.dag.node_weight(idx), Some(SfgNode::Feedback(_))))
+        .collect();
+
+    for feedback_idx in feedback_indices {
+        // Check if any Signal-edge successor path from this Feedback node contains a DcBlocker.
+        // The path starts from the Feedback node's Signal-edge successors (not predecessors).
+        if path_has_dc_blocker(&graph.dag, feedback_idx) {
+            // Explicit dc_blocker already present — no auto-insertion needed.
+            continue;
+        }
+
+        // No DcBlocker found on the path from this Feedback node.
+        // Auto-insert one between the Feedback node and its first Signal-edge successor.
+
+        // Find all Signal-edge successors of the Feedback node.
+        let signal_successors: Vec<(petgraph::graph::EdgeIndex, petgraph::graph::NodeIndex)> =
+            graph.dag
+                .edges_directed(feedback_idx, petgraph::Direction::Outgoing)
+                .filter(|e| *e.weight() == EdgeKind::Signal)
+                .map(|e| (e.id(), e.target()))
+                .collect();
+
+        if signal_successors.is_empty() {
+            // No signal successors — this Feedback node is a DAG sink (unusual).
+            // No auto-insertion possible; skip.
+            continue;
+        }
+
+        // Auto-insert DcBlocker between Feedback node and each Signal-edge successor.
+        // In the common case there is exactly one successor, but handle multiple to be safe.
+        for (edge_id, successor_idx) in signal_successors {
+            // Remove the edge from feedback_idx → successor_idx.
+            graph.dag.remove_edge(edge_id);
+
+            // Add the auto-inserted DcBlocker node.
+            let dc_span = chumsky::span::SimpleSpan::from(0..0); // synthesized span
+            let dc_idx = graph.dag.add_node(SfgNode::DcBlocker {
+                span: dc_span,
+                auto_inserted: true,
+            });
+
+            // Wire: feedback_idx → dcblocker_idx → successor_idx
+            graph.dag.add_edge(feedback_idx, dc_idx, EdgeKind::Signal);
+            graph.dag.add_edge(dc_idx, successor_idx, EdgeKind::Signal);
+        }
+
+        // Emit W0001 warning once per Feedback node that needed auto-insertion.
+        bag.warn(
+            "W0001",
+            0,
+            0,
+            "DC blocker auto-inserted after feedback path — feedback loops can accumulate DC offset",
+            "Add `dc_blocker` explicitly in your process chain to suppress this warning. \
+             Example: feedback(signal) -> dc_blocker -> ...",
+            Phase::Graph,
+        );
+    }
+
+    // Phase 9 stub: Waveshaper paths will also be checked here.
+    // Add SfgNode::Waveshaper arm to the feedback_indices filter when waveshaper lands.
+    // The COMP-01 algorithm for waveshaper is identical to feedback:
+    //   find waveshaper nodes → check for DcBlocker downstream → auto-insert if missing.
+}
+
+/// Returns true if any node reachable from `start` via Signal-edge successors is a DcBlocker.
+///
+/// BFS from `start` following outgoing Signal edges. Returns true if any visited
+/// node is SfgNode::DcBlocker. Used by validate_dc_blocker() to check whether
+/// the user already placed an explicit dc_blocker after a Feedback node.
+fn path_has_dc_blocker(
+    dag: &petgraph::stable_graph::StableDiGraph<SfgNode, EdgeKind>,
+    start: petgraph::graph::NodeIndex,
+) -> bool {
+    let mut visited = std::collections::HashSet::new();
+    let mut stack = vec![start];
+    while let Some(idx) = stack.pop() {
+        if visited.contains(&idx) {
+            continue;
+        }
+        visited.insert(idx);
+        if matches!(dag.node_weight(idx), Some(SfgNode::DcBlocker { .. })) {
+            return true;
+        }
+        // Follow Signal-edge successors (outgoing direction — downstream of this node).
+        for edge in dag.edges_directed(idx, petgraph::Direction::Outgoing) {
+            if *edge.weight() == EdgeKind::Signal {
+                stack.push(edge.target());
+            }
         }
     }
     false

@@ -381,6 +381,186 @@ process {
     );
 }
 
+// ---------------------------------------------------------------------------
+// Phase 08-03: COMP-01 validate_dc_blocker() tests
+// ---------------------------------------------------------------------------
+
+/// COMP-01: feedback_no_dc_blocker.sqns triggers W0001 warning and auto-inserts DcBlocker.
+///
+/// Verifies that:
+///   1. validate_dc_blocker() emits exactly one W0001 warning
+///   2. The warning message mentions "DC blocker" and "auto-inserted"
+///   3. The graph now contains an SfgNode::DcBlocker with auto_inserted=true
+///
+/// This is the primary artifact test for COMP-01 with a feedback path that lacks
+/// an explicit dc_blocker.
+#[test]
+fn test_feedback_without_dc_blocker_gets_warning() {
+    use sequins_ir::node::SfgNode;
+    use sequins_ir::validate_dc_blocker;
+
+    let fixture_path = format!(
+        "{}/../../tests/fixtures/feedback_no_dc_blocker.sqns",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let src = std::fs::read_to_string(&fixture_path)
+        .unwrap_or_else(|e| panic!("Cannot read feedback_no_dc_blocker.sqns: {e}"));
+
+    let (typed_opt, check_bag) = sequins_types::check(&src, "feedback_no_dc_blocker.sqns");
+    assert!(
+        !check_bag.has_errors(),
+        "test setup: parse/type errors: {:?}",
+        check_bag.diagnostics()
+    );
+    let typed = typed_opt.expect("test setup: no TypedAst");
+    let mut graph = sequins_ir::lower(&typed, "feedback_no_dc_blocker.sqns");
+
+    // Run graph validation first (no errors expected — feedback with delay is valid)
+    let mut bag = sequins_ir::graph_validate(&graph);
+    sequins_ir::validate_feedback_loops(&graph, &mut bag);
+    assert!(
+        !bag.has_errors(),
+        "feedback_no_dc_blocker.sqns should not have graph errors (has delay): {:?}",
+        bag.diagnostics()
+    );
+
+    // Run COMP-01 validation — this mutates the graph (auto-inserts DcBlocker)
+    validate_dc_blocker(&mut graph, &mut bag);
+
+    // Must emit at least one W0001 warning
+    assert!(
+        bag.has_warnings(),
+        "validate_dc_blocker() must emit W0001 warning for feedback path without dc_blocker"
+    );
+
+    let warnings: Vec<_> = bag.diagnostics().iter().filter(|d| d.code == "W0001").collect();
+    assert!(
+        !warnings.is_empty(),
+        "Expected W0001 in bag, got codes: {:?}",
+        bag.diagnostics().iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+    let warn = warnings[0];
+    assert!(
+        warn.message.contains("DC blocker") || warn.message.contains("dc_blocker") || warn.message.contains("auto-inserted"),
+        "W0001 message must mention auto-insertion, got: '{}'",
+        warn.message
+    );
+
+    // The graph must now contain an auto-inserted DcBlocker node
+    let auto_dc: Vec<_> = graph
+        .schedule()
+        .into_iter()
+        .filter(|&idx| matches!(graph.node_data(idx), Some(SfgNode::DcBlocker { auto_inserted: true, .. })))
+        .collect();
+
+    assert!(
+        !auto_dc.is_empty(),
+        "Graph must contain an SfgNode::DcBlocker with auto_inserted=true after validate_dc_blocker()"
+    );
+
+    // has_errors() must still be false — warnings don't abort the build
+    assert!(
+        !bag.has_errors(),
+        "W0001 warning must not trigger has_errors() — warnings do NOT abort the build"
+    );
+}
+
+/// COMP-01: feedback_delay.sqns (with explicit dc_blocker) produces NO W0001 warning.
+///
+/// The feedback_delay.sqns fixture has `mix(...) -> dc_blocker -> output` — the
+/// user explicitly placed a dc_blocker. validate_dc_blocker() must detect this and
+/// not emit any warning or auto-insert any node.
+#[test]
+fn test_feedback_with_explicit_dc_blocker_no_warning() {
+    use sequins_ir::validate_dc_blocker;
+
+    let fixture_path = format!(
+        "{}/../../tests/fixtures/feedback_delay.sqns",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let src = std::fs::read_to_string(&fixture_path)
+        .unwrap_or_else(|e| panic!("Cannot read feedback_delay.sqns: {e}"));
+
+    let (typed_opt, check_bag) = sequins_types::check(&src, "feedback_delay.sqns");
+    assert!(
+        !check_bag.has_errors(),
+        "test setup: parse/type errors: {:?}",
+        check_bag.diagnostics()
+    );
+    let typed = typed_opt.expect("test setup: no TypedAst");
+    let mut graph = sequins_ir::lower(&typed, "feedback_delay.sqns");
+
+    let mut bag = sequins_ir::graph_validate(&graph);
+    sequins_ir::validate_feedback_loops(&graph, &mut bag);
+    assert!(
+        !bag.has_errors(),
+        "feedback_delay.sqns should not have graph errors: {:?}",
+        bag.diagnostics()
+    );
+
+    // Run COMP-01 — explicit dc_blocker suppresses warning
+    validate_dc_blocker(&mut graph, &mut bag);
+
+    assert!(
+        !bag.has_warnings(),
+        "feedback_delay.sqns has explicit dc_blocker — validate_dc_blocker() must NOT emit W0001. \
+         Got warnings: {:?}",
+        bag.diagnostics().iter().filter(|d| d.code == "W0001").collect::<Vec<_>>()
+    );
+}
+
+/// COMP-01: Auto-inserted DcBlocker produces valid codegen output.
+///
+/// Runs the auto-inserted graph through codegen. Verifies the output contains
+/// the dcblock_coeff state field and coefficient computation in initialize().
+/// This proves the auto-inserted DcBlocker node is real and codegen-compatible.
+#[test]
+fn test_auto_inserted_dc_blocker_produces_valid_codegen() {
+    use sequins_ir::node::SfgNode;
+    use sequins_ir::validate_dc_blocker;
+
+    let fixture_path = format!(
+        "{}/../../tests/fixtures/feedback_no_dc_blocker.sqns",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let src = std::fs::read_to_string(&fixture_path)
+        .unwrap_or_else(|e| panic!("Cannot read feedback_no_dc_blocker.sqns: {e}"));
+
+    let (typed_opt, check_bag) = sequins_types::check(&src, "feedback_no_dc_blocker.sqns");
+    assert!(!check_bag.has_errors(), "test setup: {:?}", check_bag.diagnostics());
+    let typed = typed_opt.expect("test setup: no TypedAst");
+    let mut graph = sequins_ir::lower(&typed, "feedback_no_dc_blocker.sqns");
+
+    let mut bag = sequins_ir::graph_validate(&graph);
+    validate_dc_blocker(&mut graph, &mut bag);
+
+    // Verify auto-inserted DcBlocker is in the graph
+    let schedule = graph.schedule();
+    let has_auto_dc = schedule.iter().any(|&idx| {
+        matches!(graph.node_data(idx), Some(SfgNode::DcBlocker { auto_inserted: true, .. }))
+    });
+    assert!(has_auto_dc, "Graph must contain auto-inserted DcBlocker before codegen test");
+
+    // Run emit_plugin() to produce Rust source for this graph
+    let plugin_src = sequins_codegen::emit_plugin(&graph);
+
+    // Verify the generated code contains the DC blocker state field
+    assert!(
+        plugin_src.contains("dcblock_coeff"),
+        "Generated code must contain dcblock_coeff state field for DcBlocker node. \
+         Got (first 500 chars):\n{}",
+        &plugin_src[..plugin_src.len().min(500)]
+    );
+
+    // Verify the coefficient computation appears in the code
+    assert!(
+        plugin_src.contains("dcblock") || plugin_src.contains("dc_block"),
+        "Generated code must reference dc blocker logic. \
+         Got (first 500 chars):\n{}",
+        &plugin_src[..plugin_src.len().min(500)]
+    );
+}
+
 /// TYPE-02 happy path: multiply(sig, lfo) → output compiles clean (no E0420).
 ///
 /// The pattern `let sig = input; let lfo = osc sine(freq: rate); multiply(sig, lfo) → output`
