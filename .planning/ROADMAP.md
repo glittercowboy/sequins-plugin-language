@@ -83,7 +83,12 @@ Plans:
   4. Running `sequins test` on a plugin whose `raw_dsp {}` block contains a heap allocation (`Vec::new()`) reports an RT-safety violation with a stack trace
   5. `sequins build --au` produces a `.component` bundle that loads in Logic Pro and passes its AU validation
   6. A plugin with `latency: 512` in its plugin block reports 512 samples of latency to the DAW (verified via pluginval latency test)
-**Plans**: TBD
+**Plans:** 4 plans
+Plans:
+- [ ] 09-01-PLAN.md — Latency declaration (TOOL-07) + LFO primitive (DSP-06)
+- [ ] 09-02-PLAN.md — AUv2 format output via clap-wrapper-rs (FMT-02)
+- [ ] 09-03-PLAN.md — Envelope follower (DSP-07) + Allpass (DSP-08) + Waveshaper/COMP-01 (DSP-09) + DC blocker verify (DSP-10)
+- [ ] 09-04-PLAN.md — Noise generator (DSP-11) + raw_dsp escape hatch (SAFE-01) + RT-safety (SAFE-02, SAFE-03)
 
 ### Phase 10: Regression Hardening and Reference Plugin
 **Goal**: All v1.1 features are validated end-to-end in a real DAW, snapshot regressions are individually reviewed and clean, and a complete reference plugin demonstrates parallel routing, feedback, and at least two v1.1 primitives working together.
