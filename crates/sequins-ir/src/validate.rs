@@ -164,6 +164,65 @@ pub fn graph_validate(graph: &SfgGraph) -> DiagnosticBag {
     bag
 }
 
+/// Validate that every feedback cycle in the SFG contains at least one Delay node.
+///
+/// A feedback cycle without a Delay node is an algebraic loop — computing the current
+/// output requires knowing the current output, which is undefined (E0321).
+///
+/// This pass runs AFTER graph_validate() (which checks for signal-edge cycles).
+/// Here we find cycles formed by Feedback edges and verify the DSP path within
+/// each cycle contains a Delay node.
+///
+/// ROUTE-06: Feedback path without a delay → E0321.
+pub fn validate_feedback_loops(graph: &SfgGraph, bag: &mut DiagnosticBag) {
+    for &idx in &graph.schedule() {
+        if let Some(SfgNode::Feedback(fb_node)) = graph.node_data(idx) {
+            // Find the feedback-edge source: the node connected via EdgeKind::Feedback
+            let fb_preds = graph.feedback_predecessors(idx);
+            if fb_preds.is_empty() {
+                // Feedback node with no back-edge source: compiler/lowering issue, skip.
+                continue;
+            }
+            let source_idx = fb_preds[0];
+            if !path_contains_delay(graph, source_idx) {
+                bag.error(
+                    "E0321",
+                    fb_node.span.start,
+                    fb_node.span.end,
+                    "feedback path contains no delay node — this creates an algebraic loop",
+                    "Insert a delay node inside the feedback path to enforce 1-sample delay",
+                    Phase::Graph,
+                );
+            }
+        }
+    }
+}
+
+/// Returns true if any node reachable from `start` via Signal-edge predecessors is a Delay node.
+///
+/// Used by validate_feedback_loops() to check if the feedback path includes
+/// a Delay that enforces the required 1-sample delay.
+fn path_contains_delay(graph: &SfgGraph, start: petgraph::graph::NodeIndex) -> bool {
+    // BFS/DFS from start via Signal-edge predecessors.
+    // The feedback path flows from the Feedback node's source back through DSP nodes.
+    // If any visited node is a Delay, the 1-sample delay requirement is satisfied.
+    let mut visited = std::collections::HashSet::new();
+    let mut stack = vec![start];
+    while let Some(idx) = stack.pop() {
+        if visited.contains(&idx) {
+            continue;
+        }
+        visited.insert(idx);
+        if matches!(graph.node_data(idx), Some(SfgNode::Delay(_))) {
+            return true;
+        }
+        for pred_idx in graph.predecessors(idx) {
+            stack.push(pred_idx);
+        }
+    }
+    false
+}
+
 /// Reconstruct the cycle path starting from a known cycle node, following only Signal edges.
 ///
 /// Phase 8: Uses signal-edge-only traversal so feedback back-edges do not appear
@@ -541,6 +600,192 @@ mod tests {
             !bag.has_errors(),
             "Standard audio chain (Input → Filter → Output) must produce no E0420, \
              got errors: {:?}",
+            bag.diagnostics()
+        );
+    }
+
+    // ── TDD Tests for validate_feedback_loops() — ROUTE-06 (E0321) ──────────
+    //
+    // These tests verify that:
+    //   1. A feedback cycle WITH a Delay node passes validation (no E0321)
+    //   2. A feedback cycle WITHOUT a Delay node produces E0321
+    //   3. graph_validate() does NOT emit E0500 for feedback-edge-only cycles
+    //
+    // Test graphs are constructed by hand (pub(crate) dag access) to create
+    // feedback back-edges using EdgeKind::Feedback.
+
+    /// Build an SfgGraph representing a feedback loop with a Delay in the cycle:
+    ///
+    ///   Input → Delay → Feedback (back-edge from Delay)
+    ///
+    /// DAG structure:
+    ///   input_idx --(Signal)--> delay_idx --(Signal)--> output_idx
+    ///                                    \--(Feedback)--> fb_idx --(Signal)--> delay_idx
+    ///
+    /// The feedback cycle is: fb_idx → delay_idx → (Feedback back) → fb_idx
+    /// Since the cycle path goes through Delay, this should pass validate_feedback_loops().
+    fn make_feedback_with_delay_graph() -> SfgGraph {
+        use crate::node::{DelayNode, FeedbackNode};
+
+        let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
+
+        let input_idx = dag.add_node(SfgNode::Input {
+            span: SimpleSpan::from(0..5),
+        });
+        let delay_idx = dag.add_node(SfgNode::Delay(DelayNode {
+            time_param: "delay_time".to_string(),
+            feedback_param: "feedback_amount".to_string(),
+            span: SimpleSpan::from(9..30),
+        }));
+        let fb_idx = dag.add_node(SfgNode::Feedback(FeedbackNode {
+            source_binding: "delayed".to_string(),
+            span: SimpleSpan::from(35..55),
+        }));
+        let output_idx = dag.add_node(SfgNode::Output {
+            span: SimpleSpan::from(59..65),
+        });
+
+        // Signal flow: Input → Delay → Output
+        dag.add_edge(input_idx, delay_idx, EdgeKind::Signal);
+        dag.add_edge(delay_idx, output_idx, EdgeKind::Signal);
+        // Feedback signal: Feedback → Delay (signal edge, fb_idx is a DAG source for signal)
+        dag.add_edge(fb_idx, delay_idx, EdgeKind::Signal);
+        // Feedback back-edge: Delay → Feedback (excluded from toposort)
+        dag.add_edge(delay_idx, fb_idx, EdgeKind::Feedback);
+
+        let gain_node = GainNode {
+            param_name: "gain".to_string(),
+            source_line: 1,
+        };
+        SfgGraph {
+            plugin_name: "TestFeedbackDelay".to_string(),
+            source_file: "test.sqns".to_string(),
+            gain_node,
+            param_decls: vec![],
+            dag,
+            gain_idx: input_idx,
+            output_idx,
+        }
+    }
+
+    /// Build an SfgGraph representing a feedback loop WITHOUT a Delay:
+    ///
+    ///   Input → Gain → Feedback (back-edge from Gain)
+    ///
+    /// The feedback cycle has no Delay node — this is an algebraic loop (E0321).
+    fn make_feedback_without_delay_graph() -> SfgGraph {
+        use crate::node::FeedbackNode;
+
+        let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
+
+        let input_idx = dag.add_node(SfgNode::Input {
+            span: SimpleSpan::from(0..5),
+        });
+        let gain_idx = dag.add_node(SfgNode::Gain(GainNode {
+            param_name: "gain".to_string(),
+            source_line: 1,
+        }));
+        let fb_idx = dag.add_node(SfgNode::Feedback(FeedbackNode {
+            source_binding: "gain_out".to_string(),
+            span: SimpleSpan::from(10..30),
+        }));
+        let output_idx = dag.add_node(SfgNode::Output {
+            span: SimpleSpan::from(35..41),
+        });
+
+        // Signal flow: Input → Gain → Output
+        dag.add_edge(input_idx, gain_idx, EdgeKind::Signal);
+        dag.add_edge(gain_idx, output_idx, EdgeKind::Signal);
+        // Feedback signal: Feedback → Gain (fb_idx is a DAG source for signal)
+        dag.add_edge(fb_idx, gain_idx, EdgeKind::Signal);
+        // Feedback back-edge: Gain → Feedback (excluded from toposort)
+        dag.add_edge(gain_idx, fb_idx, EdgeKind::Feedback);
+
+        let gain_node = GainNode {
+            param_name: "gain".to_string(),
+            source_line: 1,
+        };
+        SfgGraph {
+            plugin_name: "TestFeedbackNoDelay".to_string(),
+            source_file: "test.sqns".to_string(),
+            gain_node,
+            param_decls: vec![],
+            dag,
+            gain_idx,
+            output_idx,
+        }
+    }
+
+    /// ROUTE-06 happy path: feedback cycle with Delay passes validate_feedback_loops().
+    ///
+    /// A feedback cycle that includes a Delay node has the required 1-sample delay
+    /// enforced by the Delay DSP primitive. No E0321 should be emitted.
+    ///
+    /// RED phase: fails because validate_feedback_loops() doesn't exist yet.
+    #[test]
+    fn test_feedback_with_delay_passes_validation() {
+        let graph = make_feedback_with_delay_graph();
+        let mut bag = DiagnosticBag::new();
+        validate_feedback_loops(&graph, &mut bag);
+        assert!(
+            !bag.has_errors(),
+            "Feedback cycle with Delay must pass validation (no E0321), \
+             got errors: {:?}",
+            bag.diagnostics()
+        );
+    }
+
+    /// ROUTE-06: feedback cycle without Delay produces E0321 (algebraic loop).
+    ///
+    /// A feedback cycle with no Delay node is an algebraic loop — the current
+    /// sample's output depends on the current sample's input, creating an
+    /// undefined computation.
+    ///
+    /// RED phase: fails because validate_feedback_loops() doesn't exist yet.
+    #[test]
+    fn test_feedback_without_delay_emits_e0321() {
+        let graph = make_feedback_without_delay_graph();
+        let mut bag = DiagnosticBag::new();
+        validate_feedback_loops(&graph, &mut bag);
+        assert!(
+            bag.has_errors(),
+            "Feedback cycle without Delay must emit E0321 (algebraic loop), got no errors"
+        );
+        let diags = bag.diagnostics();
+        let e0321_diags: Vec<_> = diags.iter().filter(|d| d.code == "E0321").collect();
+        assert!(
+            !e0321_diags.is_empty(),
+            "Expected E0321 in bag, got codes: {:?}",
+            diags.iter().map(|d| &d.code).collect::<Vec<_>>()
+        );
+        let diag = e0321_diags[0];
+        assert!(
+            diag.message.contains("algebraic loop"),
+            "E0321 message must mention 'algebraic loop', got: '{}'",
+            diag.message
+        );
+        assert!(
+            diag.hint.contains("delay"),
+            "E0321 hint must mention 'delay', got: '{}'",
+            diag.hint
+        );
+    }
+
+    /// ROUTE-05: graph_validate() does NOT emit E0500 for a feedback-edge-only cycle.
+    ///
+    /// A cycle composed entirely of Feedback edges is a valid feedback path.
+    /// graph_validate() must accept it without producing E0500.
+    ///
+    /// RED phase: should already pass after Task 1 (EdgeFiltered in graph_validate),
+    /// but we add this test as an explicit contract assertion.
+    #[test]
+    fn test_graph_validate_allows_feedback_cycle() {
+        let graph = make_feedback_with_delay_graph();
+        let bag = graph_validate(&graph);
+        assert!(
+            !bag.has_errors(),
+            "graph_validate() must NOT emit E0500 for feedback-edge-only cycles \
+             (ROUTE-05 valid feedback path). Got errors: {:?}",
             bag.diagnostics()
         );
     }

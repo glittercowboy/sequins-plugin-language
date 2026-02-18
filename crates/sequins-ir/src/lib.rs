@@ -31,4 +31,4 @@ pub use node::{
     DelayNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode, GainNode, IrParamDecl,
     OscillatorNode, SfgNode, Waveform,
 };
-pub use validate::{graph_validate, validate_signal_types, SignalType};
+pub use validate::{graph_validate, validate_feedback_loops, validate_signal_types, SignalType};
