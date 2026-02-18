@@ -71,3 +71,23 @@ pub fn class_id_literal(id: &[u8; 16]) -> String {
     let parts: Vec<String> = id.iter().map(|b| format!("0x{:02x}", b)).collect();
     format!("[{}]", parts.join(", "))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_plugin_clap_id_format() {
+        // CLAP ID is "com.sequins.{lowercase_name}" — deterministic and permanent.
+        assert_eq!(plugin_clap_id("GainPlugin"), "com.sequins.gainplugin");
+        assert_eq!(plugin_clap_id("OscAdsrTest"), "com.sequins.oscadsrtest");
+        assert_eq!(plugin_clap_id("MyPlugin"), "com.sequins.myplugin");
+    }
+
+    #[test]
+    fn test_plugin_clap_id_deterministic() {
+        let id1 = plugin_clap_id("GainPlugin");
+        let id2 = plugin_clap_id("GainPlugin");
+        assert_eq!(id1, id2);
+    }
+}
