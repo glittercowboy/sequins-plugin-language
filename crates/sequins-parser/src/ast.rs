@@ -238,6 +238,8 @@ pub enum Waveform {
 /// a parameter by name as the gain source. `gain(0.5)` covers literal gain;
 /// `gain(mix)` maps to `GainParam { name: "mix" }` — codegen emits
 /// `self.params.mix.smoothed.next()` for real-time DAW automation.
+///
+/// Phase 7 additions: Signal math functions for parallel routing.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DspNode {
     /// `gain(0.5)` — simple gain multiplier with literal value
@@ -293,6 +295,55 @@ pub enum DspNode {
     /// A literal float value in argument position, e.g. `0.7` in `q: 0.7`
     LiteralFloat {
         value: f32,
+        span: SimpleSpan,
+    },
+    // ── Phase 7: Signal math functions for parallel routing ──────────────────
+
+    /// `mix(a, b, amount)` — crossfade two signals by a parameter amount.
+    ///
+    /// ROUTE-02: a*(1-amount) + b*amount. At amount=0 → fully a. At amount=1 → fully b.
+    /// Positional args: first two are signal references (let binding names),
+    /// third is a parameter name (declared in params block, range 0..1).
+    MixCall {
+        /// Name of the first signal (let binding name)
+        a: String,
+        /// Name of the second signal (let binding name)
+        b: String,
+        /// Name of the mix parameter controlling crossfade (0..1)
+        amount: String,
+        span: SimpleSpan,
+    },
+
+    /// `add(a, b)` — sum two signals: a_l + b_l, a_r + b_r.
+    ///
+    /// ROUTE-03: simple signal addition for parallel path merging.
+    AddCall {
+        /// Name of the first signal
+        a: String,
+        /// Name of the second signal
+        b: String,
+        span: SimpleSpan,
+    },
+
+    /// `multiply(signal, modulator)` — modulate amplitude: signal * modulator.
+    ///
+    /// ROUTE-03: modulator can be a param name or a let binding (signal bus).
+    MultiplyCall {
+        /// Name of the signal to scale
+        signal: String,
+        /// Name of the modulator param or signal bus
+        modulator: String,
+        span: SimpleSpan,
+    },
+
+    /// `split { let dry = ...; let wet = ...; }` — parallel path grouping.
+    ///
+    /// ROUTE-01: syntactic sugar for let bindings. During AST conversion,
+    /// the contained bindings are hoisted into the enclosing process block.
+    /// The SplitBlock itself is removed from the chain.
+    SplitBlock {
+        /// Let bindings inside the split block (hoisted to enclosing process block)
+        bindings: Vec<LetBinding>,
         span: SimpleSpan,
     },
 }

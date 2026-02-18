@@ -122,6 +122,34 @@ enum RawDspNode {
     ParamRef { name_span: SimpleSpan, span: SimpleSpan },
     /// A literal float/integer value
     LiteralFloat { value_span: FloatSpan, span: SimpleSpan },
+    // ── Phase 7: Signal math function calls ─────────────────────────────────
+
+    /// Generic `fn_name(ident, ident, ident)` — 3-arg positional call.
+    /// Disambiguated by fn_name span content in convert_raw_dsp_node():
+    ///   "mix" → MixCall { a, b, amount }
+    FnCall3 {
+        fn_span: SimpleSpan,
+        a_span: SimpleSpan,
+        b_span: SimpleSpan,
+        c_span: SimpleSpan,
+        span: SimpleSpan,
+    },
+    /// Generic `fn_name(ident, ident)` — 2-arg positional call.
+    /// Disambiguated by fn_name span content in convert_raw_dsp_node():
+    ///   "add"      → AddCall { a, b }
+    ///   "multiply" → MultiplyCall { signal, modulator }
+    FnCall2 {
+        fn_span: SimpleSpan,
+        a_span: SimpleSpan,
+        b_span: SimpleSpan,
+        span: SimpleSpan,
+    },
+    /// `split { let bindings... }` — syntactic sugar for let binding grouping.
+    /// Desugars to let bindings in the enclosing process block.
+    SplitBlock {
+        bindings: Vec<RawLetBinding>,
+        span: SimpleSpan,
+    },
 }
 
 /// A named argument in a DSP call: `key: value`
@@ -151,6 +179,7 @@ struct RawChainExpr {
 }
 
 /// A raw let binding.
+#[derive(Clone)]
 struct RawLetBinding {
     name_span: SimpleSpan,
     expr: RawChainExpr,
@@ -259,10 +288,10 @@ where
                     TopLevelItem::Params(ParamsBlock { params, span: pb.span })
                 }
                 RawItem::Process(rp) => {
-                    let statements = rp.statements
-                        .into_iter()
-                        .map(|stmt| convert_raw_process_statement(stmt, src))
-                        .collect();
+                    // Process statements with SplitBlock desugaring.
+                    // SplitBlock nodes in a chain are hoisted into the enclosing
+                    // process block as individual LetBinding statements.
+                    let statements = convert_raw_process_block(rp.statements, src);
                     TopLevelItem::Process(ProcessBlock { statements, span: rp.span })
                 }
             })
@@ -321,6 +350,79 @@ fn parse_float_span(span: SimpleSpan, src: &str) -> f32 {
     src[span.start..span.end].parse::<f32>().unwrap_or(0.0)
 }
 
+/// Convert a list of raw process statements, desugaring SplitBlock into let bindings.
+///
+/// SplitBlock nodes (`split { let dry = ...; let wet = ...; }`) are syntactic
+/// sugar for let bindings. When encountered in a chain position, their bindings
+/// are hoisted into the enclosing process block as individual Let statements.
+///
+/// This desugaring runs at the process block level (not inside the chain), because
+/// SplitBlock hoist semantics requires emitting multiple ProcessStatement::Let items
+/// from a single position in the statement list.
+fn convert_raw_process_block(
+    stmts: Vec<RawProcessStatement>,
+    src: &str,
+) -> Vec<ProcessStatement> {
+    let mut result: Vec<ProcessStatement> = Vec::new();
+
+    for stmt in stmts {
+        match stmt {
+            RawProcessStatement::Let(lb) => {
+                result.push(convert_raw_process_statement(RawProcessStatement::Let(lb), src));
+            }
+            RawProcessStatement::Chain(chain) => {
+                // Walk chain nodes looking for SplitBlock. Hoist its bindings as
+                // individual Let statements, then emit the remaining chain nodes.
+                let mut non_split_nodes: Vec<RawDspNode> = Vec::new();
+                let chain_span = chain.span;
+
+                for node in chain.nodes {
+                    if let RawDspNode::SplitBlock { bindings, .. } = node {
+                        // First, flush any preceding chain nodes as a Chain statement
+                        if !non_split_nodes.is_empty() {
+                            let nodes = std::mem::take(&mut non_split_nodes);
+                            let typed_nodes = nodes.into_iter()
+                                .map(|n| convert_raw_dsp_node(n, src))
+                                .collect::<Vec<_>>();
+                            result.push(ProcessStatement::Chain(ChainExpr {
+                                nodes: typed_nodes,
+                                span: chain_span,
+                            }));
+                        }
+
+                        // Hoist each let binding from the split block
+                        for lb in bindings {
+                            let name = src[lb.name_span.start..lb.name_span.end].to_string();
+                            let expr = convert_raw_chain(lb.expr, src);
+                            result.push(ProcessStatement::Let(LetBinding {
+                                name,
+                                name_span: lb.name_span,
+                                expr,
+                                span: lb.span,
+                            }));
+                        }
+                    } else {
+                        non_split_nodes.push(node);
+                    }
+                }
+
+                // Emit any remaining chain nodes after split blocks
+                if !non_split_nodes.is_empty() {
+                    let typed_nodes = non_split_nodes.into_iter()
+                        .map(|n| convert_raw_dsp_node(n, src))
+                        .collect::<Vec<_>>();
+                    result.push(ProcessStatement::Chain(ChainExpr {
+                        nodes: typed_nodes,
+                        span: chain_span,
+                    }));
+                }
+            }
+        }
+    }
+
+    result
+}
+
 /// Convert a RawProcessStatement to a typed ProcessStatement.
 fn convert_raw_process_statement(stmt: RawProcessStatement, src: &str) -> ProcessStatement {
     match stmt {
@@ -349,6 +451,10 @@ fn convert_raw_chain(raw: RawChainExpr, src: &str) -> ChainExpr {
 }
 
 /// Convert a RawDspNode to a typed DspNode.
+///
+/// For Phase 7 FnCall2/FnCall3/SplitBlock variants, the function name span is
+/// read from src to determine the specific call type. Unknown function names
+/// fall back to ParamRef (the bare ident will be picked up by the chain context).
 fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
     match raw {
         RawDspNode::Gain { value_span, span } => DspNode::Gain {
@@ -401,6 +507,54 @@ fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
             value: parse_float_span(value_span, src),
             span,
         },
+
+        // ── Phase 7: Signal math calls ───────────────────────────────────────
+
+        RawDspNode::FnCall3 { fn_span, a_span, b_span, c_span, span } => {
+            let fn_name = &src[fn_span.start..fn_span.end];
+            let a = src[a_span.start..a_span.end].to_string();
+            let b = src[b_span.start..b_span.end].to_string();
+            let c = src[c_span.start..c_span.end].to_string();
+            match fn_name {
+                "mix" => DspNode::MixCall { a, b, amount: c, span },
+                // Unknown 3-arg function: fall back to ParamRef for the fn name
+                // (unusual but won't panic — type checker can warn)
+                _ => DspNode::ParamRef {
+                    name: fn_name.to_string(),
+                    span: fn_span,
+                },
+            }
+        }
+
+        RawDspNode::FnCall2 { fn_span, a_span, b_span, span } => {
+            let fn_name = &src[fn_span.start..fn_span.end];
+            let a = src[a_span.start..a_span.end].to_string();
+            let b = src[b_span.start..b_span.end].to_string();
+            match fn_name {
+                "add" => DspNode::AddCall { a, b, span },
+                "multiply" => DspNode::MultiplyCall { signal: a, modulator: b, span },
+                // Unknown 2-arg function: fall back to ParamRef for the fn name
+                _ => DspNode::ParamRef {
+                    name: fn_name.to_string(),
+                    span: fn_span,
+                },
+            }
+        }
+
+        RawDspNode::SplitBlock { bindings, span } => {
+            // Convert raw let bindings to typed LetBinding values
+            let typed_bindings = bindings.into_iter().map(|lb| {
+                let name = src[lb.name_span.start..lb.name_span.end].to_string();
+                let expr = convert_raw_chain(lb.expr, src);
+                LetBinding {
+                    name,
+                    name_span: lb.name_span,
+                    expr,
+                    span: lb.span,
+                }
+            }).collect();
+            DspNode::SplitBlock { bindings: typed_bindings, span }
+        }
     }
 }
 
@@ -437,7 +591,11 @@ fn node_span(node: &DspNode) -> SimpleSpan {
         | DspNode::InputRef { span, .. }
         | DspNode::OutputRef { span }
         | DspNode::ParamRef { span, .. }
-        | DspNode::LiteralFloat { span, .. } => *span,
+        | DspNode::LiteralFloat { span, .. }
+        | DspNode::MixCall { span, .. }
+        | DspNode::AddCall { span, .. }
+        | DspNode::MultiplyCall { span, .. }
+        | DspNode::SplitBlock { span, .. } => *span,
     }
 }
 
@@ -950,6 +1108,214 @@ where
         }),
     ));
 
+    // ── Phase 7: Signal math function calls ────────────────────────────────────
+    //
+    // mix(a, b, amount), add(a, b), multiply(a, b) — all use positional ident args.
+    // Structural disambiguation:
+    //   - 3 SnakeIdents separated by commas → FnCall3 (only mix uses this)
+    //   - 2 SnakeIdents separated by a comma → FnCall2 (add or multiply)
+    //
+    // Ordered: FnCall3 tried before FnCall2 (3-arg is more specific).
+    // Both tried BEFORE gain_call / adsr_call (which also start with SnakeIdent).
+    //
+    // Disambiguation from gain_call:
+    //   gain_call expects float or single SnakeIdent (no comma) in parens.
+    //   fn_call_2_args requires a COMMA between the two idents — no overlap.
+    //
+    // Disambiguation from adsr_call:
+    //   adsr_call expects `key: value` format in parens (Colon after first ident).
+    //   fn_call parsers expect comma-separated bare idents — no overlap.
+
+    // `fn_name(ident, ident, ident)` — 3-arg positional call (mix)
+    let fn_call_3_args = just(Token::SnakeIdent).map_with(|_, e| e.span()) // fn name
+        .then(
+            just(Token::SnakeIdent).map_with(|_, e| e.span())          // a
+                .then_ignore(just(Token::Comma))
+                .then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // b
+                .then_ignore(just(Token::Comma))
+                .then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // c (amount)
+                .delimited_by(just(Token::LParen), just(Token::RParen))
+        )
+        .map_with(|(fn_span, ((a_span, b_span), c_span)), e| RawDspNode::FnCall3 {
+            fn_span,
+            a_span,
+            b_span,
+            c_span,
+            span: e.span(),
+        });
+
+    // `fn_name(ident, ident)` — 2-arg positional call (add, multiply)
+    let fn_call_2_args = just(Token::SnakeIdent).map_with(|_, e| e.span()) // fn name
+        .then(
+            just(Token::SnakeIdent).map_with(|_, e| e.span())          // a
+                .then_ignore(just(Token::Comma))
+                .then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // b
+                .delimited_by(just(Token::LParen), just(Token::RParen))
+        )
+        .map_with(|(fn_span, (a_span, b_span)), e| RawDspNode::FnCall2 {
+            fn_span,
+            a_span,
+            b_span,
+            span: e.span(),
+        });
+
+    // `split { let bindings... }` — syntactic sugar for grouped let bindings.
+    // "split" is a SnakeIdent at lexer level — parsed structurally (not as a keyword).
+    // The split block contains one or more `let name = chain_expr` bindings.
+    //
+    // This must be tried BEFORE fn_call parsers in the choice() since "split" is also
+    // a SnakeIdent. Placement after filter/delay/osc (keyword tokens) avoids conflicts.
+    //
+    // The let_binding_inner parser mirrors the process block's let_binding but is
+    // defined inline here to avoid forward-reference complexity.
+    let split_block = just(Token::SnakeIdent) // "split"
+        .ignore_then({
+            // Inner: zero or more `let name = chain_expr` separated by newlines
+            // We need a forward reference for chain_expr here — use recursive() or
+            // re-define the let binding inline with the same chain_expr structure.
+            // Since chain_expr is not yet defined here, we define a simplified version
+            // of the inner let binding parser using a partial chain expression.
+            //
+            // Note: chain_expr is defined AFTER dsp_node which is defined AFTER split_block.
+            // To break the circular dependency, we use chumsky's recursive() combinator.
+            //
+            // Actually: the split_block appears INSIDE the dsp_node choice, and dsp_node
+            // is used inside chain_expr. This creates a recursive dependency.
+            // Use recursive() to define chain_expr forward-referentially.
+            //
+            // IMPLEMENTATION: We define a forward-reference chain_expr here using
+            // recursive() and use it for the split block's inner let bindings.
+            // The outer chain_expr is defined identically after.
+
+            let inner_chain_expr = recursive::<_, RawChainExpr, _, _, _>(|_inner_chain| {
+                // We need all DSP node parsers inside the recursive chain.
+                // To avoid duplicating all parsers, we define a simplified inner parser
+                // that handles the common cases expected inside split blocks:
+                //   - input, filter lp(...), output, param_ref, gain_call
+                //
+                // The inner chain is: one or more DSP nodes connected by `->`.
+                // We reuse the existing parsers by cloning them.
+
+                // Inner gain parsers
+                let inner_gain_literal = just(Token::SnakeIdent)
+                    .ignore_then(
+                        just(Token::Float).map_with(|_, e| e.span())
+                            .or(just(Token::Integer).map_with(|_, e| e.span()))
+                            .delimited_by(just(Token::LParen), just(Token::RParen))
+                    )
+                    .map_with(|value_span, e| RawDspNode::Gain { value_span, span: e.span() });
+
+                let inner_gain_param = just(Token::SnakeIdent)
+                    .ignore_then(
+                        just(Token::SnakeIdent).map_with(|_, e| e.span())
+                            .delimited_by(just(Token::LParen), just(Token::RParen))
+                    )
+                    .map_with(|name_span, e| RawDspNode::GainParam { name_span, span: e.span() });
+
+                let inner_gain = choice((inner_gain_literal, inner_gain_param));
+
+                let inner_filter = just(Token::Filter)
+                    .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+                    .then(named_args.clone())
+                    .map_with(|(mode_span, args), e| RawDspNode::FilterCall {
+                        mode_span, args, span: e.span(),
+                    });
+
+                let inner_delay = just(Token::Delay)
+                    .ignore_then(named_args.clone())
+                    .map_with(|args, e| RawDspNode::DelayCall { args, span: e.span() });
+
+                let inner_osc = just(Token::Osc)
+                    .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+                    .then(named_args.clone())
+                    .map_with(|(waveform_span, args), e| RawDspNode::OscCall {
+                        waveform_span, args, span: e.span(),
+                    });
+
+                let inner_adsr = just(Token::SnakeIdent)
+                    .ignore_then(named_args.clone())
+                    .map_with(|args, e| RawDspNode::AdsrCall { args, span: e.span() });
+
+                let inner_input = just(Token::Input)
+                    .ignore_then(
+                        just(Token::Dot)
+                            .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+                            .or_not()
+                    )
+                    .map_with(|channel_span, e| RawDspNode::InputRef { channel_span, span: e.span() });
+
+                let inner_output = just(Token::Output)
+                    .map_with(|_, e| RawDspNode::OutputRef { span: e.span() });
+
+                let inner_literal = choice((
+                    just(Token::Float).map_with(|_, e| {
+                        let span = e.span();
+                        RawDspNode::LiteralFloat { value_span: span, span }
+                    }),
+                    just(Token::Integer).map_with(|_, e| {
+                        let span = e.span();
+                        RawDspNode::LiteralFloat { value_span: span, span }
+                    }),
+                ));
+
+                let inner_param_ref = just(Token::SnakeIdent)
+                    .map_with(|_, e| {
+                        let span = e.span();
+                        RawDspNode::ParamRef { name_span: span, span }
+                    });
+
+                let inner_dsp_node = choice((
+                    inner_filter,
+                    inner_delay,
+                    inner_osc,
+                    inner_gain,
+                    inner_adsr,
+                    inner_input,
+                    inner_output,
+                    inner_literal,
+                    inner_param_ref,
+                ));
+
+                inner_dsp_node.clone()
+                    .then(
+                        just(Token::Arrow)
+                            .ignore_then(inner_dsp_node)
+                            .repeated()
+                            .collect::<Vec<_>>()
+                    )
+                    .map_with(|(first, rest), e| {
+                        let mut nodes = vec![first];
+                        nodes.extend(rest);
+                        RawChainExpr { nodes, span: e.span() }
+                    })
+            });
+
+            let inner_let_binding = just(Token::Let)
+                .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+                .then_ignore(just(Token::Eq))
+                .then(inner_chain_expr)
+                .map_with(|(name_span, expr), e| RawLetBinding {
+                    name_span,
+                    expr,
+                    span: e.span(),
+                });
+
+            let split_body = optional_newlines.clone()
+                .ignore_then(
+                    inner_let_binding
+                        .then_ignore(newlines.clone())
+                        .repeated()
+                        .collect::<Vec<_>>()
+                )
+                .then_ignore(optional_newlines.clone());
+
+            split_body.delimited_by(just(Token::LBrace), just(Token::RBrace))
+        })
+        .map_with(|bindings, e| RawDspNode::SplitBlock {
+            bindings,
+            span: e.span(),
+        });
+
     // DSP node: try specific nodes first, then fall through to generic param_ref.
     // Order matters: gain_call and adsr_call both start with SnakeIdent, so gain_call
     // must be tried before param_ref. adsr_call is tried before param_ref too.
@@ -960,11 +1326,21 @@ where
     // adsr uses named_args (key: value format). The parsers are structurally distinct.
     // gain_call is tried first; if parens contain `key:` it fails and adsr_call succeeds.
     //
+    // Phase 7 ordering:
+    //   split_block must be tried before fn_call parsers (both start with SnakeIdent).
+    //   fn_call_3_args must be tried before fn_call_2_args (3 args is more specific).
+    //   fn_call parsers must be tried before gain_call/adsr_call (all start with SnakeIdent)
+    //   but fn_call parsers require a COMMA inside parens, so they won't match gain(0.5)
+    //   or adsr(key: value). The ordering still matters for clarity and efficiency.
+    //
     // param_ref catches any remaining SnakeIdent (non-keyword identifier).
     let dsp_node = choice((
         filter_call,
         delay_call,
         osc_call,
+        split_block,      // split { ... } — must try before fn_call (both start with SnakeIdent)
+        fn_call_3_args,   // mix(a, b, c) — must try 3-arg before 2-arg
+        fn_call_2_args,   // add(a, b) / multiply(a, b)
         gain_call,
         adsr_call,
         input_ref,

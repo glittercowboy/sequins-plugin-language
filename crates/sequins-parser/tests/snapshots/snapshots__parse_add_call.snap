@@ -1,0 +1,164 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 539
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "Parallel",
+                name_span: 7..15,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 20..32,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 35..48,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..50,
+                audio_context: Unknown,
+            },
+        ),
+        Params(
+            ParamsBlock {
+                params: [
+                    ParamDecl {
+                        name: "cutoff",
+                        name_span: 69..75,
+                        display_override: None,
+                        unit: Hz,
+                        default: 1000.0,
+                        range_min: 20.0,
+                        range_max: 20000.0,
+                        span: 63..98,
+                    },
+                ],
+                span: 52..100,
+            },
+        ),
+        Process(
+            ProcessBlock {
+                statements: [
+                    Let(
+                        LetBinding {
+                            name: "lp_path",
+                            name_span: 118..125,
+                            expr: ChainExpr {
+                                nodes: [
+                                    InputRef {
+                                        channel: None,
+                                        span: 128..133,
+                                    },
+                                    FilterCall {
+                                        mode: Lp,
+                                        args: [
+                                            (
+                                                "freq",
+                                                ChainExpr {
+                                                    nodes: [
+                                                        ParamRef {
+                                                            name: "cutoff",
+                                                            span: 153..159,
+                                                        },
+                                                    ],
+                                                    span: 153..159,
+                                                },
+                                            ),
+                                            (
+                                                "q",
+                                                ChainExpr {
+                                                    nodes: [
+                                                        LiteralFloat {
+                                                            value: 0.7,
+                                                            span: 164..167,
+                                                        },
+                                                    ],
+                                                    span: 164..167,
+                                                },
+                                            ),
+                                        ],
+                                        span: 137..168,
+                                    },
+                                ],
+                                span: 128..168,
+                            },
+                            span: 114..168,
+                        },
+                    ),
+                    Let(
+                        LetBinding {
+                            name: "hp_path",
+                            name_span: 175..182,
+                            expr: ChainExpr {
+                                nodes: [
+                                    InputRef {
+                                        channel: None,
+                                        span: 185..190,
+                                    },
+                                    FilterCall {
+                                        mode: Hp,
+                                        args: [
+                                            (
+                                                "freq",
+                                                ChainExpr {
+                                                    nodes: [
+                                                        ParamRef {
+                                                            name: "cutoff",
+                                                            span: 210..216,
+                                                        },
+                                                    ],
+                                                    span: 210..216,
+                                                },
+                                            ),
+                                            (
+                                                "q",
+                                                ChainExpr {
+                                                    nodes: [
+                                                        LiteralFloat {
+                                                            value: 0.7,
+                                                            span: 221..224,
+                                                        },
+                                                    ],
+                                                    span: 221..224,
+                                                },
+                                            ),
+                                        ],
+                                        span: 194..225,
+                                    },
+                                ],
+                                span: 185..225,
+                            },
+                            span: 171..225,
+                        },
+                    ),
+                    Chain(
+                        ChainExpr {
+                            nodes: [
+                                AddCall {
+                                    a: "lp_path",
+                                    b: "hp_path",
+                                    span: 228..249,
+                                },
+                                OutputRef {
+                                    span: 253..259,
+                                },
+                            ],
+                            span: 228..259,
+                        },
+                    ),
+                ],
+                span: 102..261,
+            },
+        ),
+    ],
+}

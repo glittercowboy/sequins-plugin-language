@@ -248,3 +248,18 @@ impl Vst3Plugin for OscAdsrTest {
 }
 
 nih_export_vst3!(OscAdsrTest);
+
+impl ClapPlugin for OscAdsrTest {
+    // GENERATED: CLAP_ID is permanent — changing it breaks DAW preset compatibility.
+    // Derived deterministically from plugin name. Never change after shipping.
+    const CLAP_ID: &'static str = "com.sequins.oscadsrtest";
+    const CLAP_DESCRIPTION: Option<&'static str> = None;
+    const CLAP_MANUAL_URL: Option<&'static str> = None;
+    const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    const CLAP_FEATURES: &'static [ClapFeature] = &[
+        ClapFeature::AudioEffect,
+        ClapFeature::Stereo,
+    ];
+}
+
+nih_export_clap!(OscAdsrTest);

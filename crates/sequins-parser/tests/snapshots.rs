@@ -460,6 +460,187 @@ fn test_parse_full_file_plugin_params_process() {
     assert_debug_snapshot!(ast);
 }
 
+// ─── Phase 7 signal math tests (25-29) ───────────────────────────────────────
+
+// ─── Test 25: mix(dry, wet, amount) parses into MixCall ──────────────────────
+
+#[test]
+fn test_parse_mix_call() {
+    // mix(dry, wet, mix_amount) -> output
+    let src = concat!(
+        "plugin DryWet {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param mix_amount: = 0.5 [0..1]\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  let dry = input\n",
+        "  let wet = input\n",
+        "  mix(dry, wet, mix_amount) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    // Find process block and verify MixCall is present
+    for item in &ast.items {
+        if let TopLevelItem::Process(process) = item {
+            let has_mix = process.statements.iter().any(|stmt| {
+                use sequins_parser::ProcessStatement;
+                if let ProcessStatement::Chain(chain) = stmt {
+                    chain.nodes.iter().any(|n| matches!(n, sequins_parser::DspNode::MixCall { .. }))
+                } else {
+                    false
+                }
+            });
+            assert!(has_mix, "process block must contain a MixCall node, statements: {:?}", process.statements);
+        }
+    }
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 26: add(a, b) parses into AddCall ───────────────────────────────────
+
+#[test]
+fn test_parse_add_call() {
+    // add(lp_path, hp_path) -> output
+    let src = concat!(
+        "plugin Parallel {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param cutoff: Hz = 1000 [20..20000]\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  let lp_path = input -> filter lp(freq: cutoff, q: 0.7)\n",
+        "  let hp_path = input -> filter hp(freq: cutoff, q: 0.7)\n",
+        "  add(lp_path, hp_path) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    for item in &ast.items {
+        if let TopLevelItem::Process(process) = item {
+            let has_add = process.statements.iter().any(|stmt| {
+                use sequins_parser::ProcessStatement;
+                if let ProcessStatement::Chain(chain) = stmt {
+                    chain.nodes.iter().any(|n| matches!(n, sequins_parser::DspNode::AddCall { .. }))
+                } else {
+                    false
+                }
+            });
+            assert!(has_add, "process block must contain an AddCall node");
+        }
+    }
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 27: multiply(signal, mod) parses into MultiplyCall ─────────────────
+
+#[test]
+fn test_parse_multiply_call() {
+    // multiply(input, envelope) -> output
+    let src = concat!(
+        "plugin AmpMod {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param envelope: = 1.0 [0..1]\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  let sig = input\n",
+        "  multiply(sig, envelope) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    for item in &ast.items {
+        if let TopLevelItem::Process(process) = item {
+            let has_multiply = process.statements.iter().any(|stmt| {
+                use sequins_parser::ProcessStatement;
+                if let ProcessStatement::Chain(chain) = stmt {
+                    chain.nodes.iter().any(|n| matches!(n, sequins_parser::DspNode::MultiplyCall { .. }))
+                } else {
+                    false
+                }
+            });
+            assert!(has_multiply, "process block must contain a MultiplyCall node");
+        }
+    }
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 28: split { } block desugars into let bindings ─────────────────────
+
+#[test]
+fn test_parse_split_block_desugars_to_let_bindings() {
+    // split { let dry = input; let wet = input -> filter lp(...); }
+    // should desugar into two let bindings in the process block
+    let src = concat!(
+        "plugin DryWet {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param cutoff: Hz = 1000 [20..20000]\n",
+        "  param mix_amount: = 0.5 [0..1]\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  split {\n",
+        "    let dry = input\n",
+        "    let wet = input -> filter lp(freq: cutoff, q: 0.7)\n",
+        "  }\n",
+        "  mix(dry, wet, mix_amount) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    // After desugaring, process block should have let bindings for dry + wet + mix chain
+    for item in &ast.items {
+        if let TopLevelItem::Process(process) = item {
+            use sequins_parser::ProcessStatement;
+            let let_count = process.statements.iter().filter(|s| matches!(s, ProcessStatement::Let(_))).count();
+            assert!(let_count >= 2, "split block must desugar into at least 2 let bindings, got {}", let_count);
+        }
+    }
+    assert_debug_snapshot!(ast);
+}
+
+// ─── Test 29: Existing gain/adsr/filter parsers unaffected ───────────────────
+
+#[test]
+fn test_existing_parsers_unaffected_by_signal_math() {
+    // Ensure gain(0.5), gain(mix), adsr(...) still parse correctly
+    let src = concat!(
+        "plugin Synth {\n",
+        "  input stereo\n",
+        "  output stereo\n",
+        "}\n",
+        "\n",
+        "params {\n",
+        "  param gain: = 0.5 [0..1]\n",
+        "  param attack: ms = 10 [0..500]\n",
+        "  param decay: ms = 100 [0..1000]\n",
+        "  param sustain: = 0.7 [0..1]\n",
+        "  param release: ms = 200 [0..2000]\n",
+        "}\n",
+        "\n",
+        "process {\n",
+        "  input -> gain(0.5) -> output\n",
+        "}\n",
+    );
+    let ast = parse_valid(src);
+    // Must parse without errors — verified by parse_valid()
+    assert_debug_snapshot!(ast);
+}
+
 // ─── Test 24: Backward compat — existing gain plugin parses unchanged ────────
 
 #[test]

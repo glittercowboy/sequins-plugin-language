@@ -1,0 +1,145 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 613
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "DryWet",
+                name_span: 7..13,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 18..30,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 33..46,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..48,
+                audio_context: Unknown,
+            },
+        ),
+        Params(
+            ParamsBlock {
+                params: [
+                    ParamDecl {
+                        name: "cutoff",
+                        name_span: 67..73,
+                        display_override: None,
+                        unit: Hz,
+                        default: 1000.0,
+                        range_min: 20.0,
+                        range_max: 20000.0,
+                        span: 61..96,
+                    },
+                    ParamDecl {
+                        name: "mix_amount",
+                        name_span: 105..115,
+                        display_override: None,
+                        unit: Linear,
+                        default: 0.5,
+                        range_min: 0.0,
+                        range_max: 1.0,
+                        span: 99..129,
+                    },
+                ],
+                span: 50..131,
+            },
+        ),
+        Process(
+            ProcessBlock {
+                statements: [
+                    Let(
+                        LetBinding {
+                            name: "dry",
+                            name_span: 161..164,
+                            expr: ChainExpr {
+                                nodes: [
+                                    InputRef {
+                                        channel: None,
+                                        span: 167..172,
+                                    },
+                                ],
+                                span: 167..172,
+                            },
+                            span: 157..172,
+                        },
+                    ),
+                    Let(
+                        LetBinding {
+                            name: "wet",
+                            name_span: 181..184,
+                            expr: ChainExpr {
+                                nodes: [
+                                    InputRef {
+                                        channel: None,
+                                        span: 187..192,
+                                    },
+                                    FilterCall {
+                                        mode: Lp,
+                                        args: [
+                                            (
+                                                "freq",
+                                                ChainExpr {
+                                                    nodes: [
+                                                        ParamRef {
+                                                            name: "cutoff",
+                                                            span: 212..218,
+                                                        },
+                                                    ],
+                                                    span: 212..218,
+                                                },
+                                            ),
+                                            (
+                                                "q",
+                                                ChainExpr {
+                                                    nodes: [
+                                                        LiteralFloat {
+                                                            value: 0.7,
+                                                            span: 223..226,
+                                                        },
+                                                    ],
+                                                    span: 223..226,
+                                                },
+                                            ),
+                                        ],
+                                        span: 196..227,
+                                    },
+                                ],
+                                span: 187..227,
+                            },
+                            span: 177..227,
+                        },
+                    ),
+                    Chain(
+                        ChainExpr {
+                            nodes: [
+                                MixCall {
+                                    a: "dry",
+                                    b: "wet",
+                                    amount: "mix_amount",
+                                    span: 234..259,
+                                },
+                                OutputRef {
+                                    span: 263..269,
+                                },
+                            ],
+                            span: 234..269,
+                        },
+                    ),
+                ],
+                span: 133..271,
+            },
+        ),
+    ],
+}

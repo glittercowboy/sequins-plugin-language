@@ -1,0 +1,115 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 641
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "Synth",
+                name_span: 7..12,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 17..29,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 32..45,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..47,
+                audio_context: Unknown,
+            },
+        ),
+        Params(
+            ParamsBlock {
+                params: [
+                    ParamDecl {
+                        name: "gain",
+                        name_span: 66..70,
+                        display_override: None,
+                        unit: Linear,
+                        default: 0.5,
+                        range_min: 0.0,
+                        range_max: 1.0,
+                        span: 60..84,
+                    },
+                    ParamDecl {
+                        name: "attack",
+                        name_span: 93..99,
+                        display_override: None,
+                        unit: Ms,
+                        default: 10.0,
+                        range_min: 0.0,
+                        range_max: 500.0,
+                        span: 87..117,
+                    },
+                    ParamDecl {
+                        name: "decay",
+                        name_span: 126..131,
+                        display_override: None,
+                        unit: Ms,
+                        default: 100.0,
+                        range_min: 0.0,
+                        range_max: 1000.0,
+                        span: 120..151,
+                    },
+                    ParamDecl {
+                        name: "sustain",
+                        name_span: 160..167,
+                        display_override: None,
+                        unit: Linear,
+                        default: 0.7,
+                        range_min: 0.0,
+                        range_max: 1.0,
+                        span: 154..181,
+                    },
+                    ParamDecl {
+                        name: "release",
+                        name_span: 190..197,
+                        display_override: None,
+                        unit: Ms,
+                        default: 200.0,
+                        range_min: 0.0,
+                        range_max: 2000.0,
+                        span: 184..217,
+                    },
+                ],
+                span: 49..219,
+            },
+        ),
+        Process(
+            ProcessBlock {
+                statements: [
+                    Chain(
+                        ChainExpr {
+                            nodes: [
+                                InputRef {
+                                    channel: None,
+                                    span: 233..238,
+                                },
+                                Gain {
+                                    value: 0.5,
+                                    span: 242..251,
+                                },
+                                OutputRef {
+                                    span: 255..261,
+                                },
+                            ],
+                            span: 233..261,
+                        },
+                    ),
+                ],
+                span: 221..263,
+            },
+        ),
+    ],
+}

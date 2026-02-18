@@ -196,6 +196,30 @@ pub fn run_build(
 
     copy_dir_all(&bundle_src, &bundle_dst)?;
 
+    // Copy CLAP bundle if it exists (generated when nih_export_clap! is present).
+    // CLAP bundles on macOS are directories (like .vst3); on Linux they are .so files.
+    // copy_dir_all handles directories; fs::copy handles flat files.
+    let clap_bundle_name = format!("{plugin_name}.clap");
+    let clap_bundle_src = gen_dir.join("target").join("bundled").join(&clap_bundle_name);
+    if clap_bundle_src.exists() {
+        let clap_bundle_dst = build_dir.join(&clap_bundle_name);
+        if clap_bundle_dst.exists() {
+            if clap_bundle_dst.is_dir() {
+                fs::remove_dir_all(&clap_bundle_dst)?;
+            } else {
+                fs::remove_file(&clap_bundle_dst)?;
+            }
+        }
+        if verbose {
+            eprintln!("[sequins] Copying CLAP bundle to {}...", clap_bundle_dst.display());
+        }
+        if clap_bundle_src.is_dir() {
+            copy_dir_all(&clap_bundle_src, &clap_bundle_dst)?;
+        } else {
+            fs::copy(&clap_bundle_src, &clap_bundle_dst)?;
+        }
+    }
+
     // ------------------------------------------------------------------ //
     // Step 8: Ad-hoc codesign                                             //
     // ------------------------------------------------------------------ //
@@ -228,11 +252,27 @@ pub fn run_build(
         Ok(_) => {}
     }
 
+    // Also codesign the CLAP bundle if present.
+    let clap_bundle_dst = build_dir.join(&clap_bundle_name);
+    if clap_bundle_dst.exists() {
+        let _ = Command::new("codesign")
+            .args(["-f", "-s", "-"])
+            .arg(&clap_bundle_dst)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+
     // ------------------------------------------------------------------ //
     // Step 9: Success                                                      //
     // ------------------------------------------------------------------ //
     let elapsed = start.elapsed().as_secs_f64();
-    println!("✓ Built {bundle_name} ({elapsed:.1}s)");
+    let clap_bundle_dst = build_dir.join(&clap_bundle_name);
+    if clap_bundle_dst.exists() {
+        println!("✓ Built {bundle_name} + {clap_bundle_name} ({elapsed:.1}s)");
+    } else {
+        println!("✓ Built {bundle_name} ({elapsed:.1}s)");
+    }
 
     Ok(())
 }

@@ -338,6 +338,14 @@ fn lower_chain_expr(
                 // Literal float in chain position — not a graph node, skip
                 continue;
             }
+            // Phase 7 signal math / routing nodes — lowering implemented in Phase 7 plans.
+            // For now, skip them so the IR continues to build cleanly for Phase 3/4 .sqns files.
+            DspNode::MixCall { .. }
+            | DspNode::AddCall { .. }
+            | DspNode::MultiplyCall { .. }
+            | DspNode::SplitBlock { .. } => {
+                continue;
+            }
         };
 
         let idx = dag.add_node(sfg_node);

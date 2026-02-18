@@ -1,0 +1,88 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 576
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "AmpMod",
+                name_span: 7..13,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 18..30,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 33..46,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..48,
+                audio_context: Unknown,
+            },
+        ),
+        Params(
+            ParamsBlock {
+                params: [
+                    ParamDecl {
+                        name: "envelope",
+                        name_span: 67..75,
+                        display_override: None,
+                        unit: Linear,
+                        default: 1.0,
+                        range_min: 0.0,
+                        range_max: 1.0,
+                        span: 61..89,
+                    },
+                ],
+                span: 50..91,
+            },
+        ),
+        Process(
+            ProcessBlock {
+                statements: [
+                    Let(
+                        LetBinding {
+                            name: "sig",
+                            name_span: 109..112,
+                            expr: ChainExpr {
+                                nodes: [
+                                    InputRef {
+                                        channel: None,
+                                        span: 115..120,
+                                    },
+                                ],
+                                span: 115..120,
+                            },
+                            span: 105..120,
+                        },
+                    ),
+                    Chain(
+                        ChainExpr {
+                            nodes: [
+                                MultiplyCall {
+                                    signal: "sig",
+                                    modulator: "envelope",
+                                    span: 123..146,
+                                },
+                                OutputRef {
+                                    span: 150..156,
+                                },
+                            ],
+                            span: 123..156,
+                        },
+                    ),
+                ],
+                span: 93..158,
+            },
+        ),
+    ],
+}

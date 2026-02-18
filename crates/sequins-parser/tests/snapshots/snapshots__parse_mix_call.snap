@@ -1,0 +1,105 @@
+---
+source: crates/sequins-parser/tests/snapshots.rs
+assertion_line: 501
+expression: ast
+---
+Ast {
+    items: [
+        Plugin(
+            PluginDecl {
+                name: "DryWet",
+                name_span: 7..13,
+                body: [
+                    Io(
+                        IoDecl {
+                            kind: Input,
+                            span: 18..30,
+                            audio_context: Unknown,
+                        },
+                    ),
+                    Io(
+                        IoDecl {
+                            kind: Output,
+                            span: 33..46,
+                            audio_context: Unknown,
+                        },
+                    ),
+                ],
+                span: 0..48,
+                audio_context: Unknown,
+            },
+        ),
+        Params(
+            ParamsBlock {
+                params: [
+                    ParamDecl {
+                        name: "mix_amount",
+                        name_span: 67..77,
+                        display_override: None,
+                        unit: Linear,
+                        default: 0.5,
+                        range_min: 0.0,
+                        range_max: 1.0,
+                        span: 61..91,
+                    },
+                ],
+                span: 50..93,
+            },
+        ),
+        Process(
+            ProcessBlock {
+                statements: [
+                    Let(
+                        LetBinding {
+                            name: "dry",
+                            name_span: 111..114,
+                            expr: ChainExpr {
+                                nodes: [
+                                    InputRef {
+                                        channel: None,
+                                        span: 117..122,
+                                    },
+                                ],
+                                span: 117..122,
+                            },
+                            span: 107..122,
+                        },
+                    ),
+                    Let(
+                        LetBinding {
+                            name: "wet",
+                            name_span: 129..132,
+                            expr: ChainExpr {
+                                nodes: [
+                                    InputRef {
+                                        channel: None,
+                                        span: 135..140,
+                                    },
+                                ],
+                                span: 135..140,
+                            },
+                            span: 125..140,
+                        },
+                    ),
+                    Chain(
+                        ChainExpr {
+                            nodes: [
+                                MixCall {
+                                    a: "dry",
+                                    b: "wet",
+                                    amount: "mix_amount",
+                                    span: 143..168,
+                                },
+                                OutputRef {
+                                    span: 172..178,
+                                },
+                            ],
+                            span: 143..178,
+                        },
+                    ),
+                ],
+                span: 95..180,
+            },
+        ),
+    ],
+}
