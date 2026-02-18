@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 9 — DSP Primitives, raw_dsp, RT-Safety, AU, Latency
-Plan: 1 of 4 complete (09-01 done, 09-02 next)
-Status: Plan 09-01 complete (TOOL-07 latency + DSP-06 LFO) — executing Plan 09-02
-Last activity: 2026-02-18 — 09-01 complete (LFO codegen/sim/validate + latency verified)
+Plan: 2 of 4 complete (09-01 + 09-02 done, 09-03 next)
+Status: Plan 09-02 complete (FMT-02 AUv2 pipeline) — awaiting Logic Pro checkpoint, then 09-03
+Last activity: 2026-02-18 — 09-02 complete (AUv2 build pipeline, auval SUCCEEDED)
 
 **Progress bar:** Phase 8 of 10 (Phases 1-8 complete, Phases 9-10 pending)
 
@@ -47,6 +47,7 @@ Last activity: 2026-02-18 — 09-01 complete (LFO codegen/sim/validate + latency
 | Phase 08-feedback-mechanism P01 | 8 | 2 tasks | 7 files |
 | Phase 08-feedback-mechanism P02 | 35 | 2 tasks | 12 files |
 | Phase 08-feedback-mechanism P03 | 6 | 2 tasks | 10 files |
+| Phase 09-dsp-primitives-raw-dsp-rt-safety-au-latency P02 | 10 | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -145,6 +146,9 @@ Recent decisions affecting current work:
 - [Phase 08-03]: Phase 1 "Severity::Error only" decision overridden per COMP-01 — warnings are a first-class requirement for DC blocker auto-insertion; W-prefix codes (W0001) distinguished from E-prefix errors
 - [Phase 08-03]: validate_dc_blocker() takes &mut SfgGraph — runs after error validation passes to mutate only structurally-valid graphs; path_has_dc_blocker() uses BFS on Signal-edge successors (outgoing) from Feedback node
 - [Phase 08-03]: W0001 warning emitted once per Feedback node lacking downstream DcBlocker; explicit dc_blocker in source suppresses warning
+- [Phase 09]: clap-wrapper dep is conditional on --au flag — never added to default VST3/CLAP builds
+- [Phase 09]: Info.plist subtype derived from first 4 chars of plugin name (padded to 4) — simple and deterministic without hashing
+- [Phase 09]: auval -v aufx Gain Seqn: AU VALIDATION SUCCEEDED — clap-wrapper-rs 0.2.1 + pinned nih-plug rev are compatible
 
 ### v1.1 Architecture Decisions
 
