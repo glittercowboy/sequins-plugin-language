@@ -216,7 +216,8 @@ impl SfgInterpreter {
             };
 
             // Phase 7 signal math nodes need individual predecessor signals (not summed).
-            // Handle them before the generic process_node() path.
+            // Phase 8 placeholder: Feedback/DcBlocker are handled in process_node() via panic.
+            // Handle signal math nodes before the generic process_node() path.
             let node_output = match node {
                 SfgNode::Mix { amount_param, .. } => {
                     // Mix: crossfade between two predecessor signals.
@@ -447,6 +448,15 @@ impl SfgInterpreter {
                 // Fallback: should not be reached — simulate() handles these directly.
                 // Return pass-through to avoid panicking on unexpected call.
                 input_signal.to_vec()
+            }
+
+            // Phase 8: Feedback and DcBlocker — placeholder arms.
+            // Real simulation implementation lands in Plan 08-02 (Feedback) and 08-03 (DcBlocker).
+            SfgNode::Feedback(_) => {
+                panic!("Feedback simulation not yet implemented — Plan 08-02 will add this");
+            }
+            SfgNode::DcBlocker { .. } => {
+                panic!("DcBlocker simulation not yet implemented — Plan 08-03 will add this");
             }
         }
     }

@@ -152,9 +152,27 @@ pub struct IrParamDecl {
     pub range_max: f32,
 }
 
+/// A feedback source node reading from the previous process() call's output.
+///
+/// The Feedback node has zero Signal-edge predecessors in the DAG.
+/// The back-edge from the feedback source to this node is stored as
+/// EdgeKind::Feedback (excluded from toposort so the DAG remains acyclic for scheduling).
+///
+/// Produces the 1-sample-delayed output of `source_binding`.
+/// Compile error E0321 is emitted if the feedback cycle has no Delay node.
+///
+/// Phase 8 (ROUTE-05).
+#[derive(Debug, Clone)]
+pub struct FeedbackNode {
+    /// Name of the let binding to read from (previous process() call's value).
+    pub source_binding: String,
+    /// Source byte span for error reporting.
+    pub span: SimpleSpan,
+}
+
 /// A node in the Signal Flow Graph DAG.
 ///
-/// Each vertex in the StableDiGraph<SfgNode, ()> is one of these variants.
+/// Each vertex in the StableDiGraph<SfgNode, EdgeKind> is one of these variants.
 /// The label() method provides a display name for cycle error messages.
 ///
 /// Span data is carried for source-mapping when emitting graph diagnostics.
@@ -162,6 +180,7 @@ pub struct IrParamDecl {
 /// Phase 3: Gain + Output
 /// Phase 4: + Input, Filter, Delay, Oscillator, Envelope
 /// Phase 7: + Mix, Add, Multiply (signal math for parallel routing)
+/// Phase 8: + Feedback, DcBlocker (feedback mechanism, ROUTE-05)
 #[derive(Debug, Clone)]
 pub enum SfgNode {
     /// A gain processing node. Wraps the gain-specific metadata for codegen.
@@ -220,6 +239,37 @@ pub enum SfgNode {
         /// Source byte span for error reporting
         span: SimpleSpan,
     },
+
+    // ── Phase 8: Feedback mechanism ──────────────────────────────────────────
+
+    /// A feedback source node — reads the previous process() call's output of a named bus.
+    ///
+    /// The 1-sample delay is enforced at compile time (E0321 if no Delay in feedback cycle).
+    /// Zero Signal-edge predecessors in the DAG (it's a DAG source).
+    /// The back-edge from the feedback source to this node uses EdgeKind::Feedback
+    /// (excluded from toposort).
+    ///
+    /// Codegen emits:
+    ///   let n{pos}_out_l = self.n{pos}_fb_prev_l;  // read prev cycle
+    ///   // (at end of sample loop:)
+    ///   self.n{pos}_fb_prev_l = n{fb_source_pos}_out_l;  // write for next cycle
+    ///
+    /// Phase 8 (ROUTE-05).
+    Feedback(FeedbackNode),
+
+    /// A DC offset removal filter — first-order high-pass IIR.
+    ///
+    /// Coefficient: 1.0 - (2.0 * PI * 5.0 / sample_rate) — computed in initialize().
+    /// Auto-inserted by COMP-01 after feedback and waveshaper paths when not explicitly present.
+    ///
+    /// Phase 8 (COMP-01). Placeholder match arms in codegen/sim emit panic — real
+    /// implementation lands in Plan 08-03.
+    DcBlocker {
+        /// Source byte span for error reporting (synthesized span for auto-inserted nodes).
+        span: SimpleSpan,
+        /// True if auto-inserted by COMP-01 (false if explicit in .sqns source).
+        auto_inserted: bool,
+    },
 }
 
 impl SfgNode {
@@ -238,6 +288,8 @@ impl SfgNode {
             SfgNode::Mix { .. } => "mix",
             SfgNode::Add { .. } => "add",
             SfgNode::Multiply { .. } => "multiply",
+            SfgNode::Feedback(_) => "feedback",
+            SfgNode::DcBlocker { .. } => "dc_blocker",
         }
     }
 
@@ -259,6 +311,8 @@ impl SfgNode {
             SfgNode::Mix { span, .. } => *span,
             SfgNode::Add { span } => *span,
             SfgNode::Multiply { span, .. } => *span,
+            SfgNode::Feedback(n) => n.span,
+            SfgNode::DcBlocker { span, .. } => *span,
         }
     }
 }

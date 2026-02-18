@@ -10,8 +10,15 @@
 // Phase 4 additions:
 //   - param_decls: Vec<IrParamDecl> — declared parameters for codegen/sim
 //
+// Phase 8 additions:
+//   - EdgeKind enum (Signal | Feedback) — edge type on StableDiGraph
+//   - dag: StableDiGraph<SfgNode, EdgeKind> — feedback edges excluded from toposort
+//   - schedule() runs toposort on signal-edge-only filtered view (EdgeFiltered)
+//   - predecessors() filters to Signal edges only (FIFO order preserved)
+//   - feedback_predecessors() returns Feedback-edge predecessors
+//
 // Internals (pub(crate) — visible within sequins-ir only):
-//   - dag: StableDiGraph<SfgNode, ()> — the actual signal flow graph
+//   - dag: StableDiGraph<SfgNode, EdgeKind> — the actual signal flow graph
 //   - gain_idx: NodeIndex — petgraph index of the gain node (Phase 2/3 compat)
 //   - output_idx: NodeIndex — petgraph index of the output sink node
 //
@@ -22,6 +29,21 @@ use petgraph::stable_graph::StableDiGraph;
 use petgraph::visit::EdgeRef;
 
 use crate::node::{GainNode, IrParamDecl, SfgNode};
+
+/// Edge kind for the SFG directed graph.
+///
+/// Signal edges represent zero-delay signal flow — used in topological scheduling.
+/// Feedback edges represent 1-sample-delayed feedback paths — excluded from toposort.
+///
+/// A cycle through only Feedback edges is a valid feedback path (ROUTE-05).
+/// A cycle through any Signal edge is an algebraic loop (E0500).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EdgeKind {
+    /// Zero-delay signal flow — used in topological scheduling.
+    Signal,
+    /// 1-sample-delayed feedback edge — excluded from toposort.
+    Feedback,
+}
 
 /// Signal Flow Graph backed by a petgraph StableDiGraph<SfgNode, ()>.
 ///
@@ -54,10 +76,11 @@ pub struct SfgGraph {
 
     /// The petgraph DAG representing the signal flow graph.
     /// Edges are directed: source → sink (signal flows along edge direction).
+    /// Edge weight is EdgeKind: Signal edges used for toposort, Feedback edges excluded.
     /// pub(crate) — only sequins-ir internals use this directly.
     // Allow dead_code: used in #[cfg(test)] and will be used by simulation backend (Phase 3+).
     #[allow(dead_code)]
-    pub(crate) dag: StableDiGraph<SfgNode, ()>,
+    pub(crate) dag: StableDiGraph<SfgNode, EdgeKind>,
 
     /// Petgraph index of the Gain node in the DAG.
     #[allow(dead_code)]
@@ -94,16 +117,27 @@ impl SfgGraph {
     /// order) and the simulation backend (evaluation order). Both must use schedule()
     /// to guarantee consistent ordering.
     ///
+    /// Phase 8: Runs toposort on a signal-edge-only view of the graph (EdgeFiltered).
+    /// Feedback edges are excluded from toposort — they represent 1-sample-delayed
+    /// paths that do not create true topological constraints. The DAG remains acyclic
+    /// for scheduling purposes because only Signal edges are considered.
+    ///
     /// # Panics
-    /// Panics if the graph contains a cycle. Always call graph_validate() before
-    /// schedule() to ensure the graph is a valid DAG. A cycle in a validated graph
-    /// is a bug in the lowering step, not a user error.
+    /// Panics if the signal-edge graph contains a cycle. Always call graph_validate()
+    /// before schedule(). A signal-edge cycle is a bug in the lowering step.
     pub fn schedule(&self) -> Vec<NodeIndex> {
-        match petgraph::algo::toposort(&self.dag, None) {
+        // Build a view containing only Signal edges for toposort.
+        // Feedback edges are excluded — they close the loop via plugin struct state,
+        // not through DAG edges, so they do not affect topological ordering.
+        let signal_only = petgraph::visit::EdgeFiltered::from_fn(&self.dag, |e| {
+            *e.weight() == EdgeKind::Signal
+        });
+        match petgraph::algo::toposort(&signal_only, None) {
             Ok(order) => order,
             Err(cycle) => panic!(
-                "schedule() called on a graph with a cycle at node {:?}. \
-                 Call graph_validate() before schedule() to detect and report cycles.",
+                "schedule() called on a graph with a signal-edge cycle at node {:?}. \
+                 Call graph_validate() before schedule() to detect and report cycles. \
+                 Feedback cycles (all-Feedback edges) are valid and excluded from toposort.",
                 cycle.node_id()
             ),
         }
@@ -184,10 +218,13 @@ impl SfgGraph {
             .collect()
     }
 
-    /// Returns the predecessor NodeIndex values for the given node index.
+    /// Returns the Signal-edge predecessor NodeIndex values for the given node index.
     ///
     /// In the SFG DAG, edges are directed source → sink (signal flows along edges).
     /// Predecessors of a node are those nodes that produce signal feeding into it.
+    ///
+    /// **Phase 8:** Only Signal-edge predecessors are returned. Feedback edges are
+    /// excluded here — use feedback_predecessors() to get Feedback-edge predecessors.
     ///
     /// **Ordering guarantee:** Predecessors are returned in the order the edges were added
     /// to the graph (insertion order, FIFO). This is important for multi-predecessor nodes
@@ -202,6 +239,24 @@ impl SfgGraph {
     pub fn predecessors(&self, idx: NodeIndex) -> Vec<NodeIndex> {
         let mut preds: Vec<NodeIndex> = self.dag
             .edges_directed(idx, petgraph::Direction::Incoming)
+            .filter(|e| *e.weight() == EdgeKind::Signal)
+            .map(|edge| edge.source())
+            .collect();
+        // Reverse to get insertion order (petgraph iterates incoming edges in LIFO order)
+        preds.reverse();
+        preds
+    }
+
+    /// Returns the Feedback-edge predecessor NodeIndex values for the given node index.
+    ///
+    /// Used by validate_feedback_loops() and codegen to find what signal feeds back
+    /// into a Feedback node via EdgeKind::Feedback edges.
+    ///
+    /// Returns predecessors in insertion order (FIFO) — reversed from petgraph's LIFO.
+    pub fn feedback_predecessors(&self, idx: NodeIndex) -> Vec<NodeIndex> {
+        let mut preds: Vec<NodeIndex> = self.dag
+            .edges_directed(idx, petgraph::Direction::Incoming)
+            .filter(|e| *e.weight() == EdgeKind::Feedback)
             .map(|edge| edge.source())
             .collect();
         // Reverse to get insertion order (petgraph iterates incoming edges in LIFO order)

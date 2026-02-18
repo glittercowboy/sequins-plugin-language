@@ -287,7 +287,9 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
                 state_defaults
                     .push_str(&format!("            n{pos}_env_release_level: 0.0,\n"));
             }
-            // Input, Output, Gain — no persistent state fields
+            // Phase 8: Feedback and DcBlocker — placeholder (real state fields in Plan 08-02/03)
+            SfgNode::Feedback(_) | SfgNode::DcBlocker { .. } => {}
+            // Input, Output, Gain, Mix, Add, Multiply — no persistent state fields
             _ => {}
         }
     }
@@ -906,6 +908,14 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 body_lines.push(format!(
                     "    let n{pos}_out_r = n{a_pos}_out_r + n{b_pos}_out_r;"
                 ));
+            }
+            // Phase 8: Feedback and DcBlocker nodes — placeholder arms.
+            // Real codegen implementation lands in Plan 08-02 (Feedback) and 08-03 (DcBlocker).
+            SfgNode::Feedback(_) => {
+                panic!("Feedback codegen not yet implemented — Plan 08-02 will add this");
+            }
+            SfgNode::DcBlocker { .. } => {
+                panic!("DcBlocker codegen not yet implemented — Plan 08-03 will add this");
             }
             // Phase 7: Multiply node — modulate signal by a parameter or another signal.
             // If modulator_param is Some: out = signal * param_value (single predecessor).

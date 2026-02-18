@@ -33,7 +33,7 @@ use sequins_parser::{
 };
 use sequins_types::TypedAst;
 
-use crate::graph::SfgGraph;
+use crate::graph::{EdgeKind, SfgGraph};
 use crate::node::{
     DelayNode, EnvelopeNode, FilterMode, FilterNode, GainNode, IrParamDecl, OscillatorNode,
     SfgNode, Waveform,
@@ -100,7 +100,7 @@ fn lower_gain_only(
 
     // Build the petgraph DAG.
     // Nodes are added first, then the directed edge gain→output is added.
-    let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+    let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
     // Add the Gain node. The SfgNode::Gain variant wraps a clone of GainNode
     // so the DAG owns its copy while the public field gain_node is accessible.
@@ -115,7 +115,7 @@ fn lower_gain_only(
 
     // Add the directed edge: signal flows from gain → output.
     // This represents the gain→output path that codegen emits for the plugin.
-    dag.add_edge(gain_idx, output_idx, ());
+    dag.add_edge(gain_idx, output_idx, EdgeKind::Signal);
 
     SfgGraph {
         plugin_name,
@@ -142,7 +142,7 @@ fn lower_with_process(
     param_decls: Vec<IrParamDecl>,
     process_block: &sequins_parser::ProcessBlock,
 ) -> SfgGraph {
-    let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+    let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
     // let binding map: signal bus name → NodeIndex in DAG
     let mut bindings: HashMap<String, NodeIndex> = HashMap::new();
@@ -229,7 +229,7 @@ fn lower_with_process(
 /// This allows callers to connect the chain to upstream/downstream nodes.
 fn lower_chain_expr(
     chain: &ChainExpr,
-    dag: &mut StableDiGraph<SfgNode, ()>,
+    dag: &mut StableDiGraph<SfgNode, EdgeKind>,
     bindings: &HashMap<String, NodeIndex>,
 ) -> Vec<NodeIndex> {
     let mut indices: Vec<NodeIndex> = Vec::new();
@@ -325,7 +325,7 @@ fn lower_chain_expr(
                     // Connect previous node to the bound node
                     if indices.len() >= 2 {
                         let prev_idx = indices[indices.len() - 2];
-                        dag.add_edge(prev_idx, bound_idx, ());
+                        dag.add_edge(prev_idx, bound_idx, EdgeKind::Signal);
                     }
                     continue;
                 }
@@ -350,10 +350,10 @@ fn lower_chain_expr(
                 });
 
                 if let Some(&a_idx) = bindings.get(a.as_str()) {
-                    dag.add_edge(a_idx, mix_idx, ());
+                    dag.add_edge(a_idx, mix_idx, EdgeKind::Signal);
                 }
                 if let Some(&b_idx) = bindings.get(b.as_str()) {
-                    dag.add_edge(b_idx, mix_idx, ());
+                    dag.add_edge(b_idx, mix_idx, EdgeKind::Signal);
                 }
 
                 indices.push(mix_idx);
@@ -365,10 +365,10 @@ fn lower_chain_expr(
                 let add_idx = dag.add_node(SfgNode::Add { span: *span });
 
                 if let Some(&a_idx) = bindings.get(a.as_str()) {
-                    dag.add_edge(a_idx, add_idx, ());
+                    dag.add_edge(a_idx, add_idx, EdgeKind::Signal);
                 }
                 if let Some(&b_idx) = bindings.get(b.as_str()) {
-                    dag.add_edge(b_idx, add_idx, ());
+                    dag.add_edge(b_idx, add_idx, EdgeKind::Signal);
                 }
 
                 indices.push(add_idx);
@@ -392,13 +392,13 @@ fn lower_chain_expr(
 
                 // Always connect signal source
                 if let Some(&sig_idx) = bindings.get(signal.as_str()) {
-                    dag.add_edge(sig_idx, mul_idx, ());
+                    dag.add_edge(sig_idx, mul_idx, EdgeKind::Signal);
                 }
 
                 // If modulator is a signal bus, connect it too
                 if modulator_is_binding {
                     if let Some(&mod_idx) = bindings.get(modulator.as_str()) {
-                        dag.add_edge(mod_idx, mul_idx, ());
+                        dag.add_edge(mod_idx, mul_idx, EdgeKind::Signal);
                     }
                 }
 
@@ -418,7 +418,7 @@ fn lower_chain_expr(
 
         // Connect previous node to this one (directed signal flow edge)
         if let Some(&prev_idx) = indices.last() {
-            dag.add_edge(prev_idx, idx, ());
+            dag.add_edge(prev_idx, idx, EdgeKind::Signal);
         }
 
         indices.push(idx);

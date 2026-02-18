@@ -16,9 +16,10 @@
 // The separation keeps schedule() simple (just toposort) and validation focused.
 
 use petgraph::algo;
+use petgraph::visit::EdgeRef;
 use sequins_diagnostics::{DiagnosticBag, Phase};
 
-use crate::graph::SfgGraph;
+use crate::graph::{EdgeKind, SfgGraph};
 use crate::node::SfgNode;
 
 /// Signal type classification for SFG nodes.
@@ -107,20 +108,26 @@ pub fn validate_signal_types(graph: &SfgGraph, bag: &mut DiagnosticBag) {
 pub fn graph_validate(graph: &SfgGraph) -> DiagnosticBag {
     let mut bag = DiagnosticBag::new();
 
-    match algo::toposort(&graph.dag, None) {
+    // Phase 8: Run toposort on signal-edge-only view.
+    // Feedback edges are excluded — a cycle composed entirely of Feedback edges
+    // is a valid feedback path (ROUTE-05). Only Signal-edge cycles are E0500.
+    let signal_only = petgraph::visit::EdgeFiltered::from_fn(&graph.dag, |e| {
+        *e.weight() == EdgeKind::Signal
+    });
+
+    match algo::toposort(&signal_only, None) {
         Ok(_) => {
-            // Graph is a valid DAG — no cycles.
+            // Signal-edge graph is a valid DAG — no signal cycles.
         }
         Err(cycle_err) => {
-            // toposort found a cycle. The Cycle error contains one node that is
+            // toposort found a signal-edge cycle. The Cycle error contains one node that is
             // part of the cycle. Reconstruct the full cycle path using DFS from
             // that starting node to produce a human-readable error message.
             let cycle_start = cycle_err.node_id();
 
-            // Use DfsPostOrder to walk the graph from the cycle start node.
-            // We collect all nodes reachable from cycle_start to build the path.
-            // Then find the subsequence that forms the cycle.
-            let cycle_path = reconstruct_cycle(&graph.dag, cycle_start);
+            // Reconstruct the cycle using signal-edges only.
+            // This prevents feedback back-edges from appearing in cycle error messages.
+            let cycle_path = reconstruct_cycle_signal_only(&graph.dag, cycle_start);
 
             // Build the cycle message: "cycle detected in signal flow: gain -> output -> gain"
             let labels: Vec<&str> = cycle_path
@@ -157,29 +164,29 @@ pub fn graph_validate(graph: &SfgGraph) -> DiagnosticBag {
     bag
 }
 
-/// Reconstruct the cycle path starting from a known cycle node.
+/// Reconstruct the cycle path starting from a known cycle node, following only Signal edges.
+///
+/// Phase 8: Uses signal-edge-only traversal so feedback back-edges do not appear
+/// in cycle error messages (they are not errors — only Signal-edge cycles are E0500).
 ///
 /// Uses DFS to find the back-edge that closes the cycle, then returns the
 /// sequence of node indices that form the cycle (starting and ending with
 /// the same node to make it explicit).
 ///
 /// # Algorithm
-/// Walk the graph via DFS from `start`. Track the DFS stack (current path).
-/// When we encounter a node already on the current path, we've found the
-/// back-edge. Extract that portion of the path as the cycle.
-///
-/// This gives us the full cycle path for the error message, not just the
-/// node that toposort happened to detect first.
-fn reconstruct_cycle(
-    dag: &petgraph::stable_graph::StableDiGraph<crate::node::SfgNode, ()>,
+/// Walk the graph via DFS from `start` using Signal edges only. Track the DFS stack.
+/// When we encounter a node already on the current path, we've found the back-edge.
+/// Extract that portion of the path as the cycle.
+fn reconstruct_cycle_signal_only(
+    dag: &petgraph::stable_graph::StableDiGraph<crate::node::SfgNode, EdgeKind>,
     start: petgraph::graph::NodeIndex,
 ) -> Vec<petgraph::graph::NodeIndex> {
-    // Walk DFS from start, keeping track of the current path.
+    // Walk DFS from start via Signal edges, keeping track of the current path.
     // When a back-edge is found, extract the cycle.
     let mut path: Vec<petgraph::graph::NodeIndex> = Vec::new();
     let mut visited = std::collections::HashSet::new();
 
-    if dfs_cycle(dag, start, &mut path, &mut visited) {
+    if dfs_cycle_signal_only(dag, start, &mut path, &mut visited) {
         // path now contains the cycle. Find where the cycle starts (the node
         // that appears twice — once in the middle, once at the end).
         path
@@ -191,12 +198,13 @@ fn reconstruct_cycle(
     }
 }
 
-/// DFS helper that finds a cycle and records the cycle path.
+/// DFS helper that finds a Signal-edge cycle and records the cycle path.
 ///
 /// Returns true when a cycle is found. The `path` Vec is left containing
 /// the cycle sequence (from the cycle start node back to itself).
-fn dfs_cycle(
-    dag: &petgraph::stable_graph::StableDiGraph<crate::node::SfgNode, ()>,
+/// Only follows Signal-weight edges — Feedback edges are ignored.
+fn dfs_cycle_signal_only(
+    dag: &petgraph::stable_graph::StableDiGraph<crate::node::SfgNode, EdgeKind>,
     node: petgraph::graph::NodeIndex,
     path: &mut Vec<petgraph::graph::NodeIndex>,
     visited: &mut std::collections::HashSet<petgraph::graph::NodeIndex>,
@@ -219,8 +227,15 @@ fn dfs_cycle(
 
     path.push(node);
 
-    for neighbor in dag.neighbors(node) {
-        if dfs_cycle(dag, neighbor, path, visited) {
+    // Only follow Signal-weighted edges — skip Feedback edges
+    let signal_neighbors: Vec<_> = dag
+        .edges_directed(node, petgraph::Direction::Outgoing)
+        .filter(|e| *e.weight() == EdgeKind::Signal)
+        .map(|e| e.target())
+        .collect();
+
+    for neighbor in signal_neighbors {
+        if dfs_cycle_signal_only(dag, neighbor, path, visited) {
             return true;
         }
     }
@@ -236,7 +251,7 @@ mod tests {
     use chumsky::span::SimpleSpan;
     use petgraph::stable_graph::StableDiGraph;
 
-    use crate::graph::SfgGraph;
+    use crate::graph::{EdgeKind, SfgGraph};
     use crate::node::{GainNode, SfgNode};
 
     /// Verify that graph_validate() detects a cycle and emits E0500 with cycle message.
@@ -249,7 +264,8 @@ mod tests {
     #[test]
     fn test_cycle_detection() {
         // Build a graph with an explicit cycle: gain → output → gain (back-edge).
-        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+        // Both edges are Signal edges — this is a true algebraic loop (E0500).
+        let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
         let gain_node = GainNode {
             param_name: "gain".to_string(),
@@ -261,9 +277,9 @@ mod tests {
         });
 
         // Forward edge: gain → output (valid signal flow direction).
-        dag.add_edge(gain_idx, output_idx, ());
-        // Back-edge: output → gain (creates the cycle we want to detect).
-        dag.add_edge(output_idx, gain_idx, ());
+        dag.add_edge(gain_idx, output_idx, EdgeKind::Signal);
+        // Back-edge: output → gain (creates the cycle we want to detect — Signal edge = E0500).
+        dag.add_edge(output_idx, gain_idx, EdgeKind::Signal);
 
         let graph = SfgGraph {
             plugin_name: "GainPlugin".to_string(),
@@ -337,7 +353,7 @@ mod tests {
     ///
     /// Uses a minimal GainNode placeholder for the gain_idx backward-compat field.
     fn make_graph(
-        dag: StableDiGraph<SfgNode, ()>,
+        dag: StableDiGraph<SfgNode, EdgeKind>,
         output_idx: petgraph::graph::NodeIndex,
     ) -> SfgGraph {
         let gain_node = GainNode {
@@ -368,7 +384,7 @@ mod tests {
         use crate::node::OscillatorNode;
         use crate::node::Waveform;
 
-        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+        let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
         let osc_idx = dag.add_node(SfgNode::Oscillator(OscillatorNode {
             waveform: Waveform::Sine,
@@ -378,7 +394,7 @@ mod tests {
         let output_idx = dag.add_node(SfgNode::Output {
             span: SimpleSpan::from(24..30),
         });
-        dag.add_edge(osc_idx, output_idx, ());
+        dag.add_edge(osc_idx, output_idx, EdgeKind::Signal);
 
         let graph = make_graph(dag, output_idx);
 
@@ -417,7 +433,7 @@ mod tests {
     fn test_envelope_to_output_triggers_e0420() {
         use crate::node::EnvelopeNode;
 
-        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+        let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
         let env_idx = dag.add_node(SfgNode::Envelope(EnvelopeNode {
             attack_param: "attack".to_string(),
@@ -429,7 +445,7 @@ mod tests {
         let output_idx = dag.add_node(SfgNode::Output {
             span: SimpleSpan::from(44..50),
         });
-        dag.add_edge(env_idx, output_idx, ());
+        dag.add_edge(env_idx, output_idx, EdgeKind::Signal);
 
         let graph = make_graph(dag, output_idx);
 
@@ -458,7 +474,7 @@ mod tests {
     /// RED phase: fails because validate_signal_types() does not exist.
     #[test]
     fn test_multiply_to_output_no_e0420() {
-        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+        let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
         // Input → Multiply → Output (lfo is a second predecessor of Multiply)
         let input_idx = dag.add_node(SfgNode::Input {
@@ -472,8 +488,8 @@ mod tests {
             span: SimpleSpan::from(24..30),
         });
 
-        dag.add_edge(input_idx, mul_idx, ());
-        dag.add_edge(mul_idx, output_idx, ());
+        dag.add_edge(input_idx, mul_idx, EdgeKind::Signal);
+        dag.add_edge(mul_idx, output_idx, EdgeKind::Signal);
 
         let graph = make_graph(dag, output_idx);
 
@@ -497,7 +513,7 @@ mod tests {
     fn test_audio_chain_no_e0420() {
         use crate::node::{FilterNode, FilterMode};
 
-        let mut dag: StableDiGraph<SfgNode, ()> = StableDiGraph::new();
+        let mut dag: StableDiGraph<SfgNode, EdgeKind> = StableDiGraph::new();
 
         let input_idx = dag.add_node(SfgNode::Input {
             span: SimpleSpan::from(0..5),
@@ -513,8 +529,8 @@ mod tests {
             span: SimpleSpan::from(39..45),
         });
 
-        dag.add_edge(input_idx, filter_idx, ());
-        dag.add_edge(filter_idx, output_idx, ());
+        dag.add_edge(input_idx, filter_idx, EdgeKind::Signal);
+        dag.add_edge(filter_idx, output_idx, EdgeKind::Signal);
 
         let graph = make_graph(dag, output_idx);
 

@@ -25,10 +25,10 @@ pub mod validate;
 // schedule() and predecessors() without a direct petgraph dependency.
 pub use petgraph::graph::NodeIndex;
 
-pub use graph::SfgGraph;
+pub use graph::{EdgeKind, SfgGraph};
 pub use lower::{derive_display_name, lower};
 pub use node::{
-    DelayNode, EnvelopeNode, FilterMode, FilterNode, GainNode, IrParamDecl, OscillatorNode,
-    SfgNode, Waveform,
+    DelayNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode, GainNode, IrParamDecl,
+    OscillatorNode, SfgNode, Waveform,
 };
 pub use validate::{graph_validate, validate_signal_types, SignalType};
