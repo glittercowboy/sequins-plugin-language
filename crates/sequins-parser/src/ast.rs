@@ -346,6 +346,27 @@ pub enum DspNode {
         bindings: Vec<LetBinding>,
         span: SimpleSpan,
     },
+
+    // ── Phase 8: Feedback mechanism ──────────────────────────────────────────
+
+    /// `feedback(source_binding)` — read from named bus from previous process() call.
+    ///
+    /// ROUTE-05: enables feedback routing with compiler-enforced 1-sample delay.
+    /// The source_binding must be a declared let binding in the process block.
+    /// Lowering creates an SfgNode::Feedback with an EdgeKind::Feedback back-edge.
+    FeedbackRef {
+        /// Name of the let binding to read from (previous process() call's value).
+        source: String,
+        span: SimpleSpan,
+    },
+
+    /// `dc_blocker` — explicit DC offset removal filter (chain syntax: signal -> dc_blocker).
+    ///
+    /// Phase 8: suppresses COMP-01 auto-insertion warning when present.
+    /// Coefficient: 1.0 - (2.0 * PI * 5.0 / sample_rate) computed in initialize().
+    DcBlockerCall {
+        span: SimpleSpan,
+    },
 }
 
 /// A chain expression: DSP nodes connected by `->`.

@@ -35,8 +35,8 @@ use sequins_types::TypedAst;
 
 use crate::graph::{EdgeKind, SfgGraph};
 use crate::node::{
-    DelayNode, EnvelopeNode, FilterMode, FilterNode, GainNode, IrParamDecl, OscillatorNode,
-    SfgNode, Waveform,
+    DelayNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode, GainNode, IrParamDecl,
+    OscillatorNode, SfgNode, Waveform,
 };
 
 /// Lower a type-checked AST into a petgraph-backed SFG.
@@ -411,6 +411,43 @@ fn lower_chain_expr(
                 // reach the IR lowering step. The parser's convert_raw_process_block()
                 // hoists split block bindings into the enclosing process block.
                 continue;
+            }
+
+            // ── Phase 8: Feedback and DcBlocker ─────────────────────────────
+
+            DspNode::FeedbackRef { source, span } => {
+                // Create a Feedback node — a DAG source with zero Signal-edge predecessors
+                // from the chain's perspective (it reads prev-cycle state, not upstream signal).
+                // The back-edge from the feedback source uses EdgeKind::Feedback (excluded
+                // from toposort), allowing the graph to remain acyclic for scheduling.
+                let feedback_idx = dag.add_node(SfgNode::Feedback(FeedbackNode {
+                    source_binding: source.clone(),
+                    span: *span,
+                }));
+
+                // Connect previous chain node (if any) to Feedback via Signal edge.
+                // This is needed for signal flow scheduling — the Feedback node appears
+                // in the chain after some preceding node.
+                if let Some(&prev_idx) = indices.last() {
+                    dag.add_edge(prev_idx, feedback_idx, EdgeKind::Signal);
+                }
+
+                // Look up the source binding in the let_bindings map.
+                // If found, add a Feedback back-edge: source_node → feedback_node.
+                // If not found, lowering still succeeds (validate_feedback_loops()
+                // emits E0322 for missing bindings via a separate validation pass).
+                if let Some(&source_node_idx) = bindings.get(source.as_str()) {
+                    dag.add_edge(source_node_idx, feedback_idx, EdgeKind::Feedback);
+                }
+
+                indices.push(feedback_idx);
+                continue;
+            }
+
+            DspNode::DcBlockerCall { span } => {
+                // Create a DcBlocker node. Signal edge from previous chain node is
+                // added by the standard logic below (fall through to idx/indices.push).
+                SfgNode::DcBlocker { span: *span, auto_inserted: false }
             }
         };
 

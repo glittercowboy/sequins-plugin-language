@@ -44,6 +44,10 @@ use crate::ast::{
     Waveform,
 };
 
+// Phase 8: feedback() and dc_blocker are parsed as first-class DSP nodes.
+// Token::Feedback and Token::DcBlocker are new lexer tokens (not SnakeIdent).
+// The parsers are inserted into the dsp_node choice() before param_ref.
+
 // ── Raw intermediate types (span-only, no &str) ────────────────────────────────
 
 /// Raw plugin data before name string extraction.
@@ -148,6 +152,16 @@ enum RawDspNode {
     /// Desugars to let bindings in the enclosing process block.
     SplitBlock {
         bindings: Vec<RawLetBinding>,
+        span: SimpleSpan,
+    },
+    /// `feedback(source_name)` — reads prev-cycle output of a named let binding.
+    /// ROUTE-05: feedback routing with compiler-enforced 1-sample delay.
+    FeedbackRef {
+        source_span: SimpleSpan,
+        span: SimpleSpan,
+    },
+    /// `dc_blocker` — standalone keyword in chain position; no parentheses.
+    DcBlockerCall {
         span: SimpleSpan,
     },
 }
@@ -555,6 +569,15 @@ fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
             }).collect();
             DspNode::SplitBlock { bindings: typed_bindings, span }
         }
+
+        // ── Phase 8: Feedback and DcBlocker ─────────────────────────────────
+
+        RawDspNode::FeedbackRef { source_span, span } => DspNode::FeedbackRef {
+            source: src[source_span.start..source_span.end].to_string(),
+            span,
+        },
+
+        RawDspNode::DcBlockerCall { span } => DspNode::DcBlockerCall { span },
     }
 }
 
@@ -595,7 +618,9 @@ fn node_span(node: &DspNode) -> SimpleSpan {
         | DspNode::MixCall { span, .. }
         | DspNode::AddCall { span, .. }
         | DspNode::MultiplyCall { span, .. }
-        | DspNode::SplitBlock { span, .. } => *span,
+        | DspNode::SplitBlock { span, .. }
+        | DspNode::FeedbackRef { span, .. }
+        | DspNode::DcBlockerCall { span } => *span,
     }
 }
 
@@ -750,6 +775,9 @@ fn token_display(tok: &Token) -> String {
         Token::Delay => "'delay'".to_string(),
         Token::Osc => "'osc'".to_string(),
         Token::Env => "'env'".to_string(),
+        // Phase 8 active keywords
+        Token::Feedback => "'feedback'".to_string(),
+        Token::DcBlocker => "'dc_blocker'".to_string(),
         // Still reserved
         Token::Route => "'route' (reserved)".to_string(),
         Token::Import => "'import' (reserved)".to_string(),
@@ -999,8 +1027,21 @@ where
     ));
 
     // Named argument: `key: value`
-    let named_arg = just(Token::SnakeIdent)
-        .map_with(|_, e| e.span()) // key_span
+    //
+    // The key is typically a SnakeIdent, but in Phase 8, `delay(feedback: param)` uses
+    // `feedback` as a named arg key. Since `feedback` is now Token::Feedback (a keyword),
+    // we must also accept it in the key position. Similarly for any other active keywords
+    // that happen to be used as named arg keys in existing DSL grammar.
+    //
+    // We use choice() to try SnakeIdent first (most common), then fall back to keyword tokens
+    // that are valid arg key names.
+    let named_arg_key = choice((
+        just(Token::SnakeIdent).map_with(|_, e| e.span()),
+        // Phase 8: "feedback" is used as a named arg key in delay(feedback: param_name)
+        just(Token::Feedback).map_with(|_, e| e.span()),
+    ));
+
+    let named_arg = named_arg_key
         .then_ignore(just(Token::Colon))
         .then(arg_value)
         .map_with(|(key_span, value), e| RawNamedArg {
@@ -1107,6 +1148,26 @@ where
             RawDspNode::LiteralFloat { value_span: span, span }
         }),
     ));
+
+    // ── Phase 8: feedback(source_name) — read prev-cycle value of a named binding ──
+    //
+    // Syntax: `feedback(binding_name)` where binding_name is a snake_case identifier.
+    // Token::Feedback is a dedicated keyword token (not SnakeIdent) so this parser
+    // starts with just(Token::Feedback) — no ambiguity with adsr/gain.
+    let feedback_call = just(Token::Feedback)
+        .ignore_then(
+            just(Token::SnakeIdent)
+                .map_with(|_, e| e.span())
+                .delimited_by(just(Token::LParen), just(Token::RParen))
+        )
+        .map_with(|source_span, e| RawDspNode::FeedbackRef { source_span, span: e.span() });
+
+    // ── Phase 8: dc_blocker — standalone DC removal filter in chain position ──
+    //
+    // Syntax: `signal -> dc_blocker -> output` (no parentheses).
+    // Token::DcBlocker is a dedicated keyword token for the dc_blocker identifier.
+    let dc_blocker_call = just(Token::DcBlocker)
+        .map_with(|_, e| RawDspNode::DcBlockerCall { span: e.span() });
 
     // ── Phase 7: Signal math function calls ────────────────────────────────────
     //
@@ -1333,11 +1394,17 @@ where
     //   but fn_call parsers require a COMMA inside parens, so they won't match gain(0.5)
     //   or adsr(key: value). The ordering still matters for clarity and efficiency.
     //
+    // Phase 8: feedback_call and dc_blocker_call use dedicated Token variants, so they
+    // have no ambiguity with SnakeIdent-based parsers. They can be placed anywhere before
+    // param_ref, but we put them early for clarity.
+    //
     // param_ref catches any remaining SnakeIdent (non-keyword identifier).
     let dsp_node = choice((
         filter_call,
         delay_call,
         osc_call,
+        feedback_call,    // feedback(binding) — Phase 8, uses Token::Feedback
+        dc_blocker_call,  // dc_blocker — Phase 8, uses Token::DcBlocker
         split_block,      // split { ... } — must try before fn_call (both start with SnakeIdent)
         fn_call_3_args,   // mix(a, b, c) — must try 3-arg before 2-arg
         fn_call_2_args,   // add(a, b) / multiply(a, b)

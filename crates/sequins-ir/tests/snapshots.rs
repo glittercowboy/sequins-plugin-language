@@ -202,6 +202,185 @@ fn test_e0420_control_to_output_fixture() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// Phase 08: Parser round-trip and IR lowering tests for feedback() and dc_blocker
+// ---------------------------------------------------------------------------
+
+/// Parse round-trip: feedback(delayed) and dc_blocker parse without errors.
+///
+/// Verifies that:
+///   1. A .sqns file containing feedback(delayed) and dc_blocker parses successfully
+///   2. The AST contains DspNode::FeedbackRef and DspNode::DcBlockerCall
+///
+/// Uses sequins_types::check as the entry point (it calls parse internally).
+/// Checks AST content via the TypedAst's source (type checker passes through process blocks).
+///
+/// This is the parser-layer proof that the new syntax is accepted.
+#[test]
+fn test_feedback_and_dc_blocker_parse_roundtrip() {
+    // We test that the source parses and type-checks cleanly (no errors).
+    // The actual AST content is verified via the lowering tests below.
+    let src = r#"plugin FeedbackTest {
+    input stereo
+    output stereo
+}
+
+params {
+    param delay_time: Ms = 100 [10..1000]
+    param fb_amount: = 0.5 [0..0.99]
+    param mix: = 0.5 [0..1]
+}
+
+process {
+    let dry = input
+    let delayed = input -> delay(time: delay_time, feedback: fb_amount)
+    let fb = feedback(delayed)
+    let wet = add(delayed, fb)
+    mix(dry, wet, mix) -> dc_blocker -> output
+}
+"#;
+
+    let (typed_opt, bag) = sequins_types::check(src, "feedback_test.sqns");
+
+    assert!(
+        !bag.has_errors(),
+        "feedback(delayed) and dc_blocker must parse without errors, got: {:?}",
+        bag.diagnostics()
+    );
+
+    assert!(typed_opt.is_some(), "parser must produce a TypedAst");
+
+    // Lower and verify that the graph contains Feedback and DcBlocker nodes
+    use sequins_ir::lower;
+    use sequins_ir::node::SfgNode;
+
+    let typed = typed_opt.unwrap();
+    let graph = lower(&typed, "feedback_test.sqns");
+    let schedule = graph.schedule();
+
+    let has_feedback = schedule.iter().any(|&idx| {
+        matches!(graph.node_data(idx), Some(SfgNode::Feedback(_)))
+    });
+    let has_dc_blocker = schedule.iter().any(|&idx| {
+        matches!(graph.node_data(idx), Some(SfgNode::DcBlocker { .. }))
+    });
+
+    assert!(has_feedback, "Lowered graph must contain SfgNode::Feedback (from feedback(delayed))");
+    assert!(has_dc_blocker, "Lowered graph must contain SfgNode::DcBlocker (from dc_blocker in chain)");
+}
+
+/// IR lowering: feedback(binding) lowers to SfgNode::Feedback with EdgeKind::Feedback back-edge.
+///
+/// Verifies that:
+///   1. A process block with feedback(bus_name) produces an SfgNode::Feedback node
+///   2. The Feedback node has an EdgeKind::Feedback back-edge from the source binding
+///   3. The FeedbackNode.source_binding matches the referenced let binding name
+///
+/// This is the IR-layer proof that the feedback back-edge is correctly constructed.
+#[test]
+fn test_feedback_lowering_produces_feedback_node_with_back_edge() {
+    use sequins_ir::lower;
+    use sequins_ir::node::SfgNode;
+
+    let src = r#"plugin FeedbackTest {
+    input stereo
+    output stereo
+}
+
+params {
+    param delay_time: Ms = 100 [10..1000]
+    param fb_amount: = 0.5 [0..0.99]
+    param mix: = 0.5 [0..1]
+}
+
+process {
+    let dry = input
+    let delayed = input -> delay(time: delay_time, feedback: fb_amount)
+    let fb = feedback(delayed)
+    let wet = add(delayed, fb)
+    mix(dry, wet, mix) -> output
+}
+"#;
+
+    let (typed_opt, bag) = sequins_types::check(src, "feedback_test.sqns");
+    assert!(!bag.has_errors(), "test setup: {:?}", bag.diagnostics());
+    let typed = typed_opt.expect("test setup: no TypedAst");
+    let graph = lower(&typed, "feedback_test.sqns");
+
+    // Find the Feedback node in the DAG
+    let feedback_idx = graph.schedule()
+        .into_iter()
+        .find(|&idx| matches!(graph.node_data(idx), Some(SfgNode::Feedback(_))));
+
+    assert!(feedback_idx.is_some(), "SfgGraph must contain an SfgNode::Feedback node");
+    let feedback_idx = feedback_idx.unwrap();
+
+    // Verify the FeedbackNode's source_binding is "delayed"
+    if let Some(SfgNode::Feedback(fb_node)) = graph.node_data(feedback_idx) {
+        assert_eq!(
+            fb_node.source_binding, "delayed",
+            "FeedbackNode.source_binding must be 'delayed', got '{}'",
+            fb_node.source_binding
+        );
+    } else {
+        panic!("Expected SfgNode::Feedback at feedback_idx");
+    }
+
+    // Verify the Feedback back-edge exists (EdgeKind::Feedback)
+    let feedback_preds = graph.feedback_predecessors(feedback_idx);
+    assert!(
+        !feedback_preds.is_empty(),
+        "Feedback node must have at least one EdgeKind::Feedback predecessor (the 'delayed' binding)"
+    );
+
+    // Verify the feedback predecessor is the delay node (the 'delayed' binding)
+    let feedback_pred_node = graph.node_data(feedback_preds[0]);
+    assert!(
+        matches!(feedback_pred_node, Some(SfgNode::Delay(_))),
+        "Feedback predecessor (via EdgeKind::Feedback) must be the Delay node (source of 'delayed' binding), got: {:?}",
+        feedback_pred_node.map(|n| n.label())
+    );
+}
+
+/// IR lowering: dc_blocker lowers to SfgNode::DcBlocker.
+///
+/// Verifies that a process block containing dc_blocker in a chain produces
+/// an SfgNode::DcBlocker node with auto_inserted=false (explicit in source).
+#[test]
+fn test_dc_blocker_lowering_produces_dc_blocker_node() {
+    use sequins_ir::lower;
+    use sequins_ir::node::SfgNode;
+
+    let src = r#"plugin DcBlockerTest {
+    input stereo
+    output stereo
+}
+
+params {
+    param gain: = 1.0 [0..2]
+}
+
+process {
+    input -> gain(1.0) -> dc_blocker -> output
+}
+"#;
+
+    let (typed_opt, bag) = sequins_types::check(src, "dc_blocker_test.sqns");
+    assert!(!bag.has_errors(), "test setup: {:?}", bag.diagnostics());
+    let typed = typed_opt.expect("test setup: no TypedAst");
+    let graph = lower(&typed, "dc_blocker_test.sqns");
+
+    // Find the DcBlocker node
+    let dc_blocker_node = graph.schedule()
+        .into_iter()
+        .find(|&idx| matches!(graph.node_data(idx), Some(SfgNode::DcBlocker { auto_inserted: false, .. })));
+
+    assert!(
+        dc_blocker_node.is_some(),
+        "SfgGraph must contain an SfgNode::DcBlocker node with auto_inserted=false (explicit in source)"
+    );
+}
+
 /// TYPE-02 happy path: multiply(sig, lfo) → output compiles clean (no E0420).
 ///
 /// The pattern `let sig = input; let lfo = osc sine(freq: rate); multiply(sig, lfo) → output`

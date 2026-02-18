@@ -173,6 +173,7 @@ process {
 /// Note: This test uses a smaller delay (10ms = 441 samples) for faster execution.
 #[test]
 fn test_delay_with_feedback() {
+    // Note: "feedback" is a Phase 8 keyword — param renamed to "fb_amount" to avoid conflict.
     let graph = make_graph(
         r#"plugin Delay {
     input stereo
@@ -181,11 +182,11 @@ fn test_delay_with_feedback() {
 
 params {
     param time: Ms = 10 [1..1000]
-    param feedback: = 0.5 [0..1]
+    param fb_amount: = 0.5 [0..1]
 }
 
 process {
-    input -> delay(time: time, feedback: feedback) -> output
+    input -> delay(time: time, feedback: fb_amount) -> output
 }"#,
     );
 
@@ -195,7 +196,7 @@ process {
 
     let interp = SfgInterpreter::new()
         .with_param("time", 10.0) // 10ms
-        .with_param("feedback", 0.5);
+        .with_param("fb_amount", 0.5);
 
     // Create impulse signal manually since we need a specific length
     let mut input = vec![0.0f32; n];

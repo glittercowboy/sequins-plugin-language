@@ -75,6 +75,19 @@ pub enum Token {
     #[token("env")]
     Env,
 
+    // --- Phase 8 active keywords ---
+    // feedback(binding_name): reads prev-cycle output of a named bus (ROUTE-05).
+    // dc_blocker: explicit DC offset removal filter — must be placed before SnakeIdent regex.
+    //
+    // dc_blocker contains an underscore, so it would match SnakeIdent normally.
+    // We must list it as a token BEFORE the SnakeIdent regex to get priority.
+    // logos matches literals before regex patterns when they appear first.
+    #[token("feedback")]
+    Feedback,
+
+    #[token("dc_blocker")]
+    DcBlocker,
+
     // --- Still reserved keywords (future phases) ---
     // These lex successfully but are not yet active grammar.
     #[token("route")]
