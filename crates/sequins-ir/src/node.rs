@@ -171,6 +171,51 @@ pub struct LfoNode {
     pub span: SimpleSpan,
 }
 
+/// An envelope follower node in the SFG.
+///
+/// Peak detection (not RMS — locked decision). Tracks input amplitude
+/// and outputs 0.0..1.0 control signal.
+///
+/// Phase 9 (DSP-07).
+#[derive(Debug, Clone)]
+pub struct EnvFollowerNode {
+    /// Name of the parameter controlling attack time (ms)
+    pub attack_param: String,
+    /// Name of the parameter controlling release time (ms)
+    pub release_param: String,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
+/// An allpass filter node in the SFG.
+///
+/// Schroeder first-order formula: y[n] = -g*x[n] + x[n-1] + g*y[n-1]
+/// Coefficient clamped to -0.99..0.99 at codegen.
+///
+/// Phase 9 (DSP-08).
+#[derive(Debug, Clone)]
+pub struct AllpassNode {
+    /// Name of the parameter controlling allpass coefficient
+    pub coeff_param: String,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
+/// A waveshaper node in the SFG.
+///
+/// Normalized tanh soft-clip: tanh(x*drive)/tanh(drive).max(1e-6)
+/// Stateless — no persistent state fields needed.
+/// Triggers COMP-01 auto-insertion of DcBlocker.
+///
+/// Phase 9 (DSP-09).
+#[derive(Debug, Clone)]
+pub struct WaveshaperNode {
+    /// Name of the parameter controlling drive amount
+    pub drive_param: String,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
 /// A feedback source node reading from the previous process() call's output.
 ///
 /// The Feedback node has zero Signal-edge predecessors in the DAG.
@@ -269,6 +314,18 @@ pub enum SfgNode {
     /// Phase 9 (DSP-06).
     Lfo(LfoNode),
 
+    // ── Phase 9: Envelope follower, Allpass, Waveshaper ─────────────────────
+
+    /// An envelope follower node (DSP-07). Peak detection, output 0.0..1.0.
+    EnvFollower(EnvFollowerNode),
+
+    /// An allpass filter node (DSP-08). Schroeder first-order.
+    Allpass(AllpassNode),
+
+    /// A waveshaper node (DSP-09). Normalized tanh soft-clip.
+    /// Triggers COMP-01 auto-insertion of DcBlocker.
+    Waveshaper(WaveshaperNode),
+
     // ── Phase 8: Feedback mechanism ──────────────────────────────────────────
 
     /// A feedback source node — reads the previous process() call's output of a named bus.
@@ -318,6 +375,9 @@ impl SfgNode {
             SfgNode::Add { .. } => "add",
             SfgNode::Multiply { .. } => "multiply",
             SfgNode::Lfo(_) => "lfo",
+            SfgNode::EnvFollower(_) => "env_follower",
+            SfgNode::Allpass(_) => "allpass",
+            SfgNode::Waveshaper(_) => "waveshaper",
             SfgNode::Feedback(_) => "feedback",
             SfgNode::DcBlocker { .. } => "dc_blocker",
         }
@@ -342,6 +402,9 @@ impl SfgNode {
             SfgNode::Add { span } => *span,
             SfgNode::Multiply { span, .. } => *span,
             SfgNode::Lfo(n) => n.span,
+            SfgNode::EnvFollower(n) => n.span,
+            SfgNode::Allpass(n) => n.span,
+            SfgNode::Waveshaper(n) => n.span,
             SfgNode::Feedback(n) => n.span,
             SfgNode::DcBlocker { span, .. } => *span,
         }

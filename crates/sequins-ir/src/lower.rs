@@ -35,8 +35,8 @@ use sequins_types::TypedAst;
 
 use crate::graph::{EdgeKind, SfgGraph};
 use crate::node::{
-    DelayNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode, GainNode, IrParamDecl,
-    LfoNode, OscillatorNode, SfgNode, Waveform,
+    AllpassNode, DelayNode, EnvFollowerNode, EnvelopeNode, FeedbackNode, FilterMode, FilterNode,
+    GainNode, IrParamDecl, LfoNode, OscillatorNode, SfgNode, Waveform, WaveshaperNode,
 };
 
 /// Lower a type-checked AST into a petgraph-backed SFG.
@@ -347,6 +347,34 @@ fn lower_chain_expr(
                     waveform: ir_waveform,
                     rate_param,
                     depth_param,
+                    span: *span,
+                })
+            }
+            // ── Phase 9: Envelope follower, Allpass, Waveshaper ────────────
+            DspNode::EnvFollowerCall { args, span } => {
+                let attack_param = extract_param_name(args, "attack")
+                    .unwrap_or_else(|| "attack".to_string());
+                let release_param = extract_param_name(args, "release")
+                    .unwrap_or_else(|| "release".to_string());
+                SfgNode::EnvFollower(EnvFollowerNode {
+                    attack_param,
+                    release_param,
+                    span: *span,
+                })
+            }
+            DspNode::AllpassCall { args, span } => {
+                let coeff_param = extract_param_name(args, "coeff")
+                    .unwrap_or_else(|| "coeff".to_string());
+                SfgNode::Allpass(AllpassNode {
+                    coeff_param,
+                    span: *span,
+                })
+            }
+            DspNode::WaveshaperCall { args, span } => {
+                let drive_param = extract_param_name(args, "drive")
+                    .unwrap_or_else(|| "drive".to_string());
+                SfgNode::Waveshaper(WaveshaperNode {
+                    drive_param,
                     span: *span,
                 })
             }

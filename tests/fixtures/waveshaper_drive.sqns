@@ -1,0 +1,18 @@
+plugin WaveshaperDrive {
+    input stereo
+    output stereo
+}
+
+params {
+    param drive: = 2.0 [0.1..10]
+}
+
+process {
+    input -> waveshaper(drive: drive) -> output
+}
+
+test waveshaper_basic {
+    signal impulse
+    assert signal_nonzero
+    assert no_denormals
+}

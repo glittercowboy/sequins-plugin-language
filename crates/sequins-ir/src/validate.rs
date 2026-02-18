@@ -55,6 +55,9 @@ fn node_signal_type(node: &SfgNode) -> SignalType {
         SfgNode::Oscillator(_) => SignalType::Control,
         SfgNode::Envelope(_) => SignalType::Control,
         SfgNode::Lfo(_) => SignalType::Control,
+        SfgNode::EnvFollower(_) => SignalType::Audio, // envelope output is usable as audio (amplitude gain)
+        SfgNode::Allpass(_) => SignalType::Audio,
+        SfgNode::Waveshaper(_) => SignalType::Audio,
         _ => SignalType::Audio,
     }
 }
@@ -253,10 +256,11 @@ fn path_contains_delay(graph: &SfgGraph, start: petgraph::graph::NodeIndex) -> b
 pub fn validate_dc_blocker(graph: &mut crate::graph::SfgGraph, bag: &mut DiagnosticBag) {
     // Collect Feedback node indices first (can't mutate graph while iterating schedule).
     // schedule() returns only signal-edge-connected nodes in topological order.
+    // Collect Feedback and Waveshaper node indices — both need DC blocker check (COMP-01).
     let feedback_indices: Vec<petgraph::graph::NodeIndex> = graph
         .schedule()
         .into_iter()
-        .filter(|&idx| matches!(graph.dag.node_weight(idx), Some(SfgNode::Feedback(_))))
+        .filter(|&idx| matches!(graph.dag.node_weight(idx), Some(SfgNode::Feedback(_)) | Some(SfgNode::Waveshaper(_))))
         .collect();
 
     for feedback_idx in feedback_indices {
@@ -302,22 +306,18 @@ pub fn validate_dc_blocker(graph: &mut crate::graph::SfgGraph, bag: &mut Diagnos
             graph.dag.add_edge(dc_idx, successor_idx, EdgeKind::Signal);
         }
 
-        // Emit W0001 warning once per Feedback node that needed auto-insertion.
+        // Emit W0001 warning once per Feedback/Waveshaper node that needed auto-insertion.
+        let node_label = graph.dag.node_weight(feedback_idx).map(|n| n.label()).unwrap_or("unknown");
         bag.warn(
             "W0001",
             0,
             0,
-            "DC blocker auto-inserted after feedback path — feedback loops can accumulate DC offset",
+            format!("DC blocker auto-inserted after {node_label} path — can accumulate DC offset"),
             "Add `dc_blocker` explicitly in your process chain to suppress this warning. \
-             Example: feedback(signal) -> dc_blocker -> ...",
+             Example: waveshaper(drive: d) -> dc_blocker -> output",
             Phase::Graph,
         );
     }
-
-    // Phase 9 stub: Waveshaper paths will also be checked here.
-    // Add SfgNode::Waveshaper arm to the feedback_indices filter when waveshaper lands.
-    // The COMP-01 algorithm for waveshaper is identical to feedback:
-    //   find waveshaper nodes → check for DcBlocker downstream → auto-insert if missing.
 }
 
 /// Returns true if any node reachable from `start` via Signal-edge successors is a DcBlocker.

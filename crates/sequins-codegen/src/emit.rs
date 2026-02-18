@@ -335,6 +335,34 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
                 state_defaults.push_str(&format!("            n{pos}_dcblock_y1_r: 0.0,\n"));
                 state_defaults.push_str(&format!("            n{pos}_dcblock_coeff: 0.0,\n"));
             }
+            // Phase 9: Envelope follower — peak detection state fields.
+            SfgNode::EnvFollower(_) => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: envelope follower state for node n{pos} — peak detection (DSP-07)\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_ef_level: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_ef_attack_coeff: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_ef_release_coeff: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_ef_level: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_ef_attack_coeff: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_ef_release_coeff: 0.0,\n"));
+            }
+            // Phase 9: Allpass filter — Schroeder first-order state fields (per channel).
+            SfgNode::Allpass(_) => {
+                state_fields.push_str(&format!(
+                    "    // GENERATED: allpass filter state for node n{pos} — Schroeder first-order (DSP-08)\n"
+                ));
+                state_fields.push_str(&format!("    n{pos}_ap_x1_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_ap_x1_r: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_ap_y1_l: f32,\n"));
+                state_fields.push_str(&format!("    n{pos}_ap_y1_r: f32,\n"));
+                state_defaults.push_str(&format!("            n{pos}_ap_x1_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_ap_x1_r: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_ap_y1_l: 0.0,\n"));
+                state_defaults.push_str(&format!("            n{pos}_ap_y1_r: 0.0,\n"));
+            }
+            // Phase 9: Waveshaper — stateless (no state fields needed).
+            SfgNode::Waveshaper(_) => {}
             // Phase 9: LFO node — phase accumulator for low-frequency oscillator.
             // Rate clamped to 100 Hz at codegen. Output is a control signal (not audio).
             SfgNode::Lfo(_) => {
@@ -362,6 +390,13 @@ fn emit_plugin_phase4(graph: &SfgGraph) -> String {
     }
 
     for (pos, node) in &indexed_nodes {
+        if let SfgNode::EnvFollower(ef) = node {
+            let attack_p = &ef.attack_param;
+            let release_p = &ef.release_param;
+            initialize_extra.push_str(&format!(
+                "// GENERATED: envelope follower coefficients for node n{pos} — computed from attack/release params (DSP-07)\n                self.n{pos}_ef_attack_coeff = (-1.0_f32 / (self.params.{attack_p}.value() / 1000.0 * buffer_config.sample_rate)).exp();\n                self.n{pos}_ef_release_coeff = (-1.0_f32 / (self.params.{release_p}.value() / 1000.0 * buffer_config.sample_rate)).exp();\n                "
+            ));
+        }
         if let SfgNode::DcBlocker { .. } = node {
             initialize_extra.push_str(&format!(
                 "// GENERATED: DC blocker coefficient for node n{pos} — computed from sample_rate (not hardcoded)\n                self.n{pos}_dcblock_coeff = 1.0 - (2.0 * std::f32::consts::PI * 5.0 / buffer_config.sample_rate);\n                "
@@ -1012,6 +1047,72 @@ pub fn emit_process_from_sfg(graph: &SfgGraph) -> String {
                 ));
                 body_lines.push(format!("    self.n{pos}_dcblock_x1_r = n{pred_pos}_out_r;"));
                 body_lines.push(format!("    self.n{pos}_dcblock_y1_r = n{pos}_out_r;"));
+            }
+            // Phase 9: Envelope follower — peak detection (DSP-07).
+            SfgNode::EnvFollower(ef) => {
+                let attack_p = &ef.attack_param;
+                let release_p = &ef.release_param;
+                let preds = graph.predecessors(*node_idx);
+                let pred_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
+                body_lines.push(format!(
+                    "    // GENERATED: envelope follower node n{pos} — peak detection, attack={attack_p}, release={release_p} (DSP-07)"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_input_abs = n{pred_pos}_out_l.abs().max(n{pred_pos}_out_r.abs());"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_coeff = if n{pos}_input_abs > self.n{pos}_ef_level {{ self.n{pos}_ef_attack_coeff }} else {{ self.n{pos}_ef_release_coeff }};"
+                ));
+                body_lines.push(format!(
+                    "    self.n{pos}_ef_level = n{pos}_coeff * self.n{pos}_ef_level + (1.0 - n{pos}_coeff) * n{pos}_input_abs;"
+                ));
+                body_lines.push(format!("    let n{pos}_out_l = self.n{pos}_ef_level;"));
+                body_lines.push(format!("    let n{pos}_out_r = self.n{pos}_ef_level;"));
+            }
+            // Phase 9: Allpass filter — Schroeder first-order (DSP-08).
+            SfgNode::Allpass(ap) => {
+                let coeff_param = &ap.coeff_param;
+                let preds = graph.predecessors(*node_idx);
+                let pred_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
+                body_lines.push(format!(
+                    "    // GENERATED: allpass filter node n{pos} — Schroeder first-order, coeff={coeff_param} (DSP-08)"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_g = self.params.{coeff_param}.smoothed.next().clamp(-0.99f32, 0.99f32);"
+                ));
+                // Left channel
+                body_lines.push(format!(
+                    "    let n{pos}_out_l = -n{pos}_g * n{pred_pos}_out_l + self.n{pos}_ap_x1_l + n{pos}_g * self.n{pos}_ap_y1_l;"
+                ));
+                body_lines.push(format!("    self.n{pos}_ap_x1_l = n{pred_pos}_out_l;"));
+                body_lines.push(format!("    self.n{pos}_ap_y1_l = n{pos}_out_l;"));
+                // Right channel
+                body_lines.push(format!(
+                    "    let n{pos}_out_r = -n{pos}_g * n{pred_pos}_out_r + self.n{pos}_ap_x1_r + n{pos}_g * self.n{pos}_ap_y1_r;"
+                ));
+                body_lines.push(format!("    self.n{pos}_ap_x1_r = n{pred_pos}_out_r;"));
+                body_lines.push(format!("    self.n{pos}_ap_y1_r = n{pos}_out_r;"));
+            }
+            // Phase 9: Waveshaper — normalized tanh soft-clip (DSP-09).
+            SfgNode::Waveshaper(ws) => {
+                let drive_param = &ws.drive_param;
+                let preds = graph.predecessors(*node_idx);
+                let pred_pos = if preds.is_empty() { pos.saturating_sub(1) } else { idx_to_pos[&preds[0]] };
+                body_lines.push(format!(
+                    "    // GENERATED: waveshaper node n{pos} — tanh(x*drive)/tanh(drive), drive={drive_param} (DSP-09)"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_drive = self.params.{drive_param}.smoothed.next().max(0.001f32);"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_tanh_drive = n{pos}_drive.tanh().max(1e-6f32);"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_out_l = (n{pred_pos}_out_l * n{pos}_drive).tanh() / n{pos}_tanh_drive;"
+                ));
+                body_lines.push(format!(
+                    "    let n{pos}_out_r = (n{pred_pos}_out_r * n{pos}_drive).tanh() / n{pos}_tanh_drive;"
+                ));
             }
             // Phase 9: LFO node — low-frequency oscillator for modulation (DSP-06).
             // Rate clamped to 100 Hz. Output is a control signal (same value for L and R).

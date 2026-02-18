@@ -525,6 +525,38 @@ impl SfgInterpreter {
                         } else { 1.0 }
                     }
 
+                    // Phase 9: Envelope follower — peak detection in sample-major loop.
+                    SfgNode::EnvFollower(ef) => {
+                        let attack_ms = self.param(&ef.attack_param, 10.0);
+                        let release_ms = self.param(&ef.release_param, 100.0);
+                        let attack_coeff = (-1.0_f32 / (attack_ms / 1000.0 * SAMPLE_RATE_F32)).exp();
+                        let release_coeff = (-1.0_f32 / (release_ms / 1000.0 * SAMPLE_RATE_F32)).exp();
+                        // Use fb_state as persistent level storage (repurpose for ef)
+                        let level = fb_state.entry(idx).or_insert(0.0f32);
+                        let input_abs = sample_in.abs();
+                        let coeff = if input_abs > *level { attack_coeff } else { release_coeff };
+                        *level = coeff * *level + (1.0 - coeff) * input_abs;
+                        *level
+                    }
+
+                    // Phase 9: Allpass filter — Schroeder first-order in sample-major loop.
+                    SfgNode::Allpass(ap) => {
+                        let g = self.param(&ap.coeff_param, 0.5).clamp(-0.99, 0.99);
+                        // State: (x1, y1) stored in dc_state (repurpose)
+                        let (x1, y1) = dc_state.entry(idx).or_insert((0.0f32, 0.0f32));
+                        let y = -g * sample_in + *x1 + g * *y1;
+                        *x1 = sample_in;
+                        *y1 = y;
+                        y
+                    }
+
+                    // Phase 9: Waveshaper — normalized tanh (stateless).
+                    SfgNode::Waveshaper(ws) => {
+                        let drive = self.param(&ws.drive_param, 1.0).max(0.001);
+                        let tanh_drive = drive.tanh().max(1e-6);
+                        (sample_in * drive).tanh() / tanh_drive
+                    }
+
                     // Feedback node: read prev-cycle state (1-sample delay)
                     SfgNode::Feedback(_) => {
                         fb_state.get(&idx).copied().unwrap_or(0.0f32)
@@ -784,6 +816,44 @@ impl SfgInterpreter {
                     output.push(scaled);
                 }
                 output
+            }
+
+            // Phase 9: Envelope follower — peak detection (DSP-07).
+            // Hand-rolled peak detector matching codegen: attack/release coefficients.
+            SfgNode::EnvFollower(ef) => {
+                let attack_ms = self.param(&ef.attack_param, 10.0);
+                let release_ms = self.param(&ef.release_param, 100.0);
+                let attack_coeff = (-1.0_f32 / (attack_ms / 1000.0 * SAMPLE_RATE_F32)).exp();
+                let release_coeff = (-1.0_f32 / (release_ms / 1000.0 * SAMPLE_RATE_F32)).exp();
+                let mut level = 0.0f32;
+                input_signal.iter().map(|&x| {
+                    let input_abs = x.abs();
+                    let coeff = if input_abs > level { attack_coeff } else { release_coeff };
+                    level = coeff * level + (1.0 - coeff) * input_abs;
+                    level
+                }).collect()
+            }
+
+            // Phase 9: Allpass filter — Schroeder first-order (DSP-08).
+            SfgNode::Allpass(ap) => {
+                let g = self.param(&ap.coeff_param, 0.5).clamp(-0.99, 0.99);
+                let mut x1 = 0.0f32;
+                let mut y1 = 0.0f32;
+                input_signal.iter().map(|&x| {
+                    let y = -g * x + x1 + g * y1;
+                    x1 = x;
+                    y1 = y;
+                    y
+                }).collect()
+            }
+
+            // Phase 9: Waveshaper — normalized tanh soft-clip (DSP-09).
+            SfgNode::Waveshaper(ws) => {
+                let drive = self.param(&ws.drive_param, 1.0).max(0.001);
+                let tanh_drive = drive.tanh().max(1e-6);
+                input_signal.iter().map(|&x| {
+                    (x * drive).tanh() / tanh_drive
+                }).collect()
             }
 
             SfgNode::Output { .. } => {

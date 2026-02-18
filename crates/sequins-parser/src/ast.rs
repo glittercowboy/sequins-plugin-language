@@ -383,6 +383,35 @@ pub enum DspNode {
         args: Vec<(String, ChainExpr)>,
         span: SimpleSpan,
     },
+
+    // ── Phase 9: Envelope follower, Allpass, Waveshaper ────────────────────
+
+    /// `env_follower(attack: attack_ms, release: release_ms)` — peak envelope follower.
+    ///
+    /// DSP-07: Tracks input amplitude using peak detection (not RMS — locked decision).
+    /// Output is 0.0..1.0 control signal representing input envelope level.
+    EnvFollowerCall {
+        args: Vec<(String, ChainExpr)>,
+        span: SimpleSpan,
+    },
+
+    /// `allpass(coeff: ap_coeff)` — Schroeder first-order allpass filter.
+    ///
+    /// DSP-08: Phase-shifting filter for phasers/reverb building blocks.
+    /// Coefficient clamped to -0.99..0.99 at codegen.
+    AllpassCall {
+        args: Vec<(String, ChainExpr)>,
+        span: SimpleSpan,
+    },
+
+    /// `waveshaper(drive: drive_param)` — tanh soft-clip waveshaper.
+    ///
+    /// DSP-09: Normalized tanh distortion: tanh(x*drive)/tanh(drive).
+    /// Triggers COMP-01 auto-insertion of DcBlocker when no explicit dc_blocker present.
+    WaveshaperCall {
+        args: Vec<(String, ChainExpr)>,
+        span: SimpleSpan,
+    },
 }
 
 /// A chain expression: DSP nodes connected by `->`.

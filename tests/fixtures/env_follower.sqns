@@ -1,0 +1,19 @@
+plugin EnvFollower {
+    input stereo
+    output stereo
+}
+
+params {
+    param attack: ms = 10 [1..100]
+    param release: ms = 50 [1..500]
+}
+
+process {
+    input -> env_follower(attack: attack, release: release) -> output
+}
+
+test envelope_basic {
+    signal impulse
+    assert signal_nonzero
+    assert no_denormals
+}

@@ -125,8 +125,9 @@ enum RawDspNode {
     DelayCall { args: Vec<RawNamedArg>, span: SimpleSpan },
     /// `osc waveform_span(args)`
     OscCall { waveform_span: SimpleSpan, args: Vec<RawNamedArg>, span: SimpleSpan },
-    /// `adsr(args)`
-    AdsrCall { args: Vec<RawNamedArg>, span: SimpleSpan },
+    /// `adsr(args)` or `env_follower(args)` / `allpass(args)` / `waveshaper(args)`
+    /// fn_span disambiguates the function name in convert_raw_dsp_node.
+    AdsrCall { fn_span: SimpleSpan, args: Vec<RawNamedArg>, span: SimpleSpan },
     /// `input` or `input.left` / `input.right`
     InputRef { channel_span: Option<SimpleSpan>, span: SimpleSpan },
     /// `output`
@@ -530,8 +531,17 @@ fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
             };
             DspNode::OscCall { waveform, args: convert_named_args(args, src), span }
         }
-        RawDspNode::AdsrCall { args, span } => {
-            DspNode::AdsrCall { args: convert_named_args(args, src), span }
+        RawDspNode::AdsrCall { fn_span, args, span } => {
+            let fn_name = &src[fn_span.start..fn_span.end];
+            let typed_args = convert_named_args(args, src);
+            match fn_name {
+                "adsr" => DspNode::AdsrCall { args: typed_args, span },
+                "env_follower" => DspNode::EnvFollowerCall { args: typed_args, span },
+                "allpass" => DspNode::AllpassCall { args: typed_args, span },
+                "waveshaper" => DspNode::WaveshaperCall { args: typed_args, span },
+                // Unknown function with named args — treat as adsr for backward compat
+                _ => DspNode::AdsrCall { args: typed_args, span },
+            }
         }
         RawDspNode::InputRef { channel_span, span } => {
             let channel = channel_span.map(|s| src[s.start..s.end].to_string());
@@ -617,6 +627,7 @@ fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
             };
             DspNode::LfoCall { waveform, args: convert_named_args(args, src), span }
         }
+
     }
 }
 
@@ -660,7 +671,10 @@ fn node_span(node: &DspNode) -> SimpleSpan {
         | DspNode::SplitBlock { span, .. }
         | DspNode::FeedbackRef { span, .. }
         | DspNode::DcBlockerCall { span }
-        | DspNode::LfoCall { span, .. } => *span,
+        | DspNode::LfoCall { span, .. }
+        | DspNode::EnvFollowerCall { span, .. }
+        | DspNode::AllpassCall { span, .. }
+        | DspNode::WaveshaperCall { span, .. } => *span,
     }
 }
 
@@ -1165,11 +1179,12 @@ where
             span: e.span(),
         });
 
-    // `adsr(named_args)` — envelope node
-    // "adsr" is a SnakeIdent at the lexer level (not a keyword)
-    let adsr_call = just(Token::SnakeIdent) // "adsr"
-        .ignore_then(named_args.clone())
-        .map_with(|args, e| RawDspNode::AdsrCall { args, span: e.span() });
+    // `adsr(named_args)` / `env_follower(named_args)` / `allpass(named_args)` / `waveshaper(named_args)`
+    // All are SnakeIdent at the lexer level (not keyword tokens).
+    // fn_span captured for disambiguation in convert_raw_dsp_node.
+    let adsr_call = just(Token::SnakeIdent).map_with(|_, e| e.span()) // fn name
+        .then(named_args.clone())
+        .map_with(|(fn_span, args), e| RawDspNode::AdsrCall { fn_span, args, span: e.span() });
 
     // `lfo waveform(named_args)` — LFO node (Phase 9 DSP-06)
     // "lfo" is a SnakeIdent at the lexer level (not a keyword).
@@ -1361,9 +1376,9 @@ where
                         waveform_span, args, span: e.span(),
                     });
 
-                let inner_adsr = just(Token::SnakeIdent)
-                    .ignore_then(named_args.clone())
-                    .map_with(|args, e| RawDspNode::AdsrCall { args, span: e.span() });
+                let inner_adsr = just(Token::SnakeIdent).map_with(|_, e| e.span())
+                    .then(named_args.clone())
+                    .map_with(|(fn_span, args), e| RawDspNode::AdsrCall { fn_span, args, span: e.span() });
 
                 let inner_lfo = just(Token::SnakeIdent) // "lfo"
                     .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
