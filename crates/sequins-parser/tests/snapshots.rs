@@ -181,6 +181,9 @@ fn test_audio_context_unknown_on_all_nodes() {
                 assert_eq!(sr.audio_context, AudioContext::Unknown,
                     "SampleRateRef.audio_context should be Unknown");
             }
+            PluginBody::Latency(_) => {
+                // Latency has no audio context — it's metadata
+            }
         }
     }
 }

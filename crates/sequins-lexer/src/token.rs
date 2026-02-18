@@ -88,6 +88,16 @@ pub enum Token {
     #[token("dc_blocker")]
     DcBlocker,
 
+    // --- Phase 9 active keywords ---
+    // latency: N — static latency declaration for DAW delay compensation (TOOL-07).
+    // Must be placed before SnakeIdent regex to prevent "latency" from lexing as SnakeIdent.
+    #[token("latency")]
+    Latency,
+
+    // NOTE: `lfo` is intentionally NOT a keyword token. It is parsed as a SnakeIdent
+    // (same pattern as `gain`, `adsr`). This allows `lfo` to be used as a let binding
+    // name in process blocks (e.g., `let lfo = osc sine(...)`).
+
     // --- Still reserved keywords (future phases) ---
     // These lex successfully but are not yet active grammar.
     #[token("route")]

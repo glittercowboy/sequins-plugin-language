@@ -812,6 +812,7 @@ dependencies = [
  "chumsky",
  "insta",
  "petgraph",
+ "sequins-codegen",
  "sequins-diagnostics",
  "sequins-parser",
  "sequins-types",

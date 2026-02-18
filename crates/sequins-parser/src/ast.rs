@@ -70,6 +70,9 @@ pub struct SampleRateRef {
 pub enum PluginBody {
     Io(IoDecl),
     SampleRate(SampleRateRef),
+    /// `latency: 512` — static latency declaration for DAW delay compensation (TOOL-07).
+    /// Value is in samples. Emits `context.set_latency_samples(N)` in generated initialize().
+    Latency(u32),
 }
 
 /// A `plugin Name { ... }` declaration.
@@ -365,6 +368,19 @@ pub enum DspNode {
     /// Phase 8: suppresses COMP-01 auto-insertion warning when present.
     /// Coefficient: 1.0 - (2.0 * PI * 5.0 / sample_rate) computed in initialize().
     DcBlockerCall {
+        span: SimpleSpan,
+    },
+
+    // ── Phase 9: LFO primitive ──────────────────────────────────────────────
+
+    /// `lfo sine(rate: lfo_rate, depth: lfo_depth)` — low-frequency oscillator.
+    ///
+    /// DSP-06: LFO with waveform selection and named rate/depth parameters.
+    /// Rate is clamped to 100 Hz at codegen (locked decision: audio-rate LFO is not supported).
+    /// Output is a control signal (SignalType::Control) — multiply with audio for AM modulation.
+    LfoCall {
+        waveform: Waveform,
+        args: Vec<(String, ChainExpr)>,
         span: SimpleSpan,
     },
 }

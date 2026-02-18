@@ -74,6 +74,11 @@ pub struct SfgGraph {
     /// For Phase 4 plugins, each entry maps to a FloatParam in codegen.
     pub param_decls: Vec<IrParamDecl>,
 
+    /// Static latency declaration in samples (TOOL-07).
+    /// When Some(n), codegen emits `context.set_latency_samples(n)` in initialize().
+    /// None when no `latency: N` is declared in the plugin block.
+    pub latency: Option<u32>,
+
     /// The petgraph DAG representing the signal flow graph.
     /// Edges are directed: source → sink (signal flows along edge direction).
     /// Edge weight is EdgeKind: Signal edges used for toposort, Feedback edges excluded.

@@ -152,6 +152,25 @@ pub struct IrParamDecl {
     pub range_max: f32,
 }
 
+/// An LFO (low-frequency oscillator) node in the SFG.
+///
+/// Waveform is fixed per instance (locked decision).
+/// Rate is clamped to 100 Hz at codegen (audio-rate LFO not supported).
+/// Output is a control signal — multiply with audio for AM modulation.
+///
+/// Phase 9 (DSP-06).
+#[derive(Debug, Clone)]
+pub struct LfoNode {
+    /// LFO waveform (fixed at declaration time)
+    pub waveform: Waveform,
+    /// Name of the parameter controlling LFO rate (in Hz, clamped to 100 Hz)
+    pub rate_param: String,
+    /// Name of the parameter controlling LFO depth (0.0..1.0 modulation depth)
+    pub depth_param: String,
+    /// Source byte span for error reporting
+    pub span: SimpleSpan,
+}
+
 /// A feedback source node reading from the previous process() call's output.
 ///
 /// The Feedback node has zero Signal-edge predecessors in the DAG.
@@ -240,6 +259,16 @@ pub enum SfgNode {
         span: SimpleSpan,
     },
 
+    // ── Phase 9: LFO primitive ────────────────────────────────────────────────
+
+    /// An LFO node — low-frequency oscillator for modulation.
+    ///
+    /// Rate clamped to 100 Hz. Output is a control signal (not audio).
+    /// Multiply with audio for AM modulation (e.g., tremolo).
+    ///
+    /// Phase 9 (DSP-06).
+    Lfo(LfoNode),
+
     // ── Phase 8: Feedback mechanism ──────────────────────────────────────────
 
     /// A feedback source node — reads the previous process() call's output of a named bus.
@@ -288,6 +317,7 @@ impl SfgNode {
             SfgNode::Mix { .. } => "mix",
             SfgNode::Add { .. } => "add",
             SfgNode::Multiply { .. } => "multiply",
+            SfgNode::Lfo(_) => "lfo",
             SfgNode::Feedback(_) => "feedback",
             SfgNode::DcBlocker { .. } => "dc_blocker",
         }
@@ -311,6 +341,7 @@ impl SfgNode {
             SfgNode::Mix { span, .. } => *span,
             SfgNode::Add { span } => *span,
             SfgNode::Multiply { span, .. } => *span,
+            SfgNode::Lfo(n) => n.span,
             SfgNode::Feedback(n) => n.span,
             SfgNode::DcBlocker { span, .. } => *span,
         }

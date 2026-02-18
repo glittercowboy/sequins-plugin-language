@@ -32,6 +32,7 @@ pub fn resolve_audio_context(plugin: &mut PluginDecl) {
         match item {
             PluginBody::Io(io_decl) => resolve_io_decl(io_decl),
             PluginBody::SampleRate(sr_ref) => resolve_sample_rate_ref(sr_ref),
+            PluginBody::Latency(_) => {} // Latency is metadata — no audio context resolution needed
         }
     }
 }

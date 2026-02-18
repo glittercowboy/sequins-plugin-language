@@ -50,10 +50,19 @@ use crate::ast::{
 
 // ── Raw intermediate types (span-only, no &str) ────────────────────────────────
 
+/// Raw plugin body item — wraps PluginBody for items that don't need span resolution,
+/// and raw span-based variants for items that need parse()-time string/number extraction.
+enum RawPluginBody {
+    /// Already-typed plugin body item (IoDecl, SampleRateRef — no src lookup needed)
+    Typed(PluginBody),
+    /// `latency: N` — value span needs parse()-time integer extraction (TOOL-07)
+    Latency(SimpleSpan),
+}
+
 /// Raw plugin data before name string extraction.
 struct RawPlugin {
     name_span: SimpleSpan,
-    body: Vec<PluginBody>,
+    body: Vec<RawPluginBody>,
     span: SimpleSpan,
 }
 
@@ -164,6 +173,13 @@ enum RawDspNode {
     DcBlockerCall {
         span: SimpleSpan,
     },
+    /// `lfo waveform(named_args)` — LFO with waveform and rate/depth params.
+    /// Phase 9 (DSP-06). `lfo` is a SnakeIdent, not a keyword token.
+    LfoCall {
+        waveform_span: SimpleSpan,
+        args: Vec<RawNamedArg>,
+        span: SimpleSpan,
+    },
 }
 
 /// A named argument in a DSP call: `key: value`
@@ -260,10 +276,19 @@ where
             .map(|raw| match raw {
                 RawItem::Plugin(p) => {
                     let name = src[p.name_span.start..p.name_span.end].to_string();
+                    // Resolve RawPluginBody items to typed PluginBody values
+                    let body: Vec<PluginBody> = p.body.into_iter().map(|raw| match raw {
+                        RawPluginBody::Typed(pb) => pb,
+                        RawPluginBody::Latency(value_span) => {
+                            let val_str = &src[value_span.start..value_span.end];
+                            let n = val_str.parse::<u32>().unwrap_or(0);
+                            PluginBody::Latency(n)
+                        }
+                    }).collect();
                     TopLevelItem::Plugin(PluginDecl {
                         name,
                         name_span: p.name_span,
-                        body: p.body,
+                        body,
                         span: p.span,
                         audio_context: AudioContext::Unknown,
                     })
@@ -578,6 +603,20 @@ fn convert_raw_dsp_node(raw: RawDspNode, src: &str) -> DspNode {
         },
 
         RawDspNode::DcBlockerCall { span } => DspNode::DcBlockerCall { span },
+
+        // ── Phase 9: LFO ────────────────────────────────────────────────────
+
+        RawDspNode::LfoCall { waveform_span, args, span } => {
+            let wf_str = &src[waveform_span.start..waveform_span.end];
+            let waveform = match wf_str {
+                "sine" => Waveform::Sine,
+                "saw" => Waveform::Saw,
+                "square" => Waveform::Square,
+                "triangle" => Waveform::Triangle,
+                _ => Waveform::Sine, // default
+            };
+            DspNode::LfoCall { waveform, args: convert_named_args(args, src), span }
+        }
     }
 }
 
@@ -620,7 +659,8 @@ fn node_span(node: &DspNode) -> SimpleSpan {
         | DspNode::MultiplyCall { span, .. }
         | DspNode::SplitBlock { span, .. }
         | DspNode::FeedbackRef { span, .. }
-        | DspNode::DcBlockerCall { span } => *span,
+        | DspNode::DcBlockerCall { span }
+        | DspNode::LfoCall { span, .. } => *span,
     }
 }
 
@@ -778,6 +818,8 @@ fn token_display(tok: &Token) -> String {
         // Phase 8 active keywords
         Token::Feedback => "'feedback'".to_string(),
         Token::DcBlocker => "'dc_blocker'".to_string(),
+        // Phase 9 active keywords
+        Token::Latency => "'latency'".to_string(),
         // Still reserved
         Token::Route => "'route' (reserved)".to_string(),
         Token::Import => "'import' (reserved)".to_string(),
@@ -879,7 +921,19 @@ where
         })
     });
 
-    let body_item = choice((io_decl, sample_rate_ref));
+    // `latency: 512` — static latency declaration for DAW delay compensation (TOOL-07).
+    // Token::Latency is a dedicated keyword token. Parse Latency + Colon + Integer,
+    // then resolve the integer value via span lookup in parse().
+    let latency_decl = just(Token::Latency)
+        .ignore_then(just(Token::Colon))
+        .ignore_then(just(Token::Integer).map_with(|_, e| e.span()))
+        .map(RawPluginBody::Latency);
+
+    let body_item = choice((
+        io_decl.map(RawPluginBody::Typed),
+        sample_rate_ref.map(RawPluginBody::Typed),
+        latency_decl,
+    ));
 
     let body_items = optional_newlines.clone()
         .ignore_then(
@@ -890,6 +944,7 @@ where
                         just(Token::Input).ignored(),
                         just(Token::Output).ignored(),
                         just(Token::SampleRate).ignored(),
+                        just(Token::Latency).ignored(),
                         just(Token::RBrace).ignored(),
                     )),
                 ))
@@ -1116,6 +1171,19 @@ where
         .ignore_then(named_args.clone())
         .map_with(|args, e| RawDspNode::AdsrCall { args, span: e.span() });
 
+    // `lfo waveform(named_args)` — LFO node (Phase 9 DSP-06)
+    // "lfo" is a SnakeIdent at the lexer level (not a keyword).
+    // Structurally: SnakeIdent + SnakeIdent + '(' named_args ')' — unique among all parsers.
+    // Must be tried before adsr_call/gain_call (which match SnakeIdent + '(' ...).
+    let lfo_call = just(Token::SnakeIdent) // "lfo"
+        .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span())) // waveform: sine/saw/square/triangle
+        .then(named_args.clone())
+        .map_with(|(waveform_span, args), e| RawDspNode::LfoCall {
+            waveform_span,
+            args,
+            span: e.span(),
+        });
+
     // `input` or `input.left` / `input.right`
     let input_ref = just(Token::Input)
         .ignore_then(
@@ -1297,6 +1365,13 @@ where
                     .ignore_then(named_args.clone())
                     .map_with(|args, e| RawDspNode::AdsrCall { args, span: e.span() });
 
+                let inner_lfo = just(Token::SnakeIdent) // "lfo"
+                    .ignore_then(just(Token::SnakeIdent).map_with(|_, e| e.span()))
+                    .then(named_args.clone())
+                    .map_with(|(waveform_span, args), e| RawDspNode::LfoCall {
+                        waveform_span, args, span: e.span(),
+                    });
+
                 let inner_input = just(Token::Input)
                     .ignore_then(
                         just(Token::Dot)
@@ -1329,6 +1404,7 @@ where
                     inner_filter,
                     inner_delay,
                     inner_osc,
+                    inner_lfo,        // lfo sine(...) — Phase 9, before gain/adsr
                     inner_gain,
                     inner_adsr,
                     inner_input,
@@ -1408,6 +1484,7 @@ where
         split_block,      // split { ... } — must try before fn_call (both start with SnakeIdent)
         fn_call_3_args,   // mix(a, b, c) — must try 3-arg before 2-arg
         fn_call_2_args,   // add(a, b) / multiply(a, b)
+        lfo_call,         // lfo sine(...) — Phase 9, SnakeIdent+SnakeIdent+(named_args), must try before gain/adsr
         gain_call,
         adsr_call,
         input_ref,
