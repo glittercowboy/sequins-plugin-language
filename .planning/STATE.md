@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2026-02-17)
 ## Current Position
 
 Phase: 7 — Parallel Routing and Signal Math
-Plan: 1 of 4 complete (07-01 done)
+Plan: 2 of 4 complete (07-01 done, 07-02 done)
 Status: Phase 7 in progress
-Last activity: 2026-02-18 — 07-01 complete (CLAP format output: impl ClapPlugin + build.rs bundle copy)
+Last activity: 2026-02-18 — 07-02 complete (signal math AST/IR: MixCall/AddCall/MultiplyCall/SplitBlock)
 
 **Progress bar:** Phase 7 of 10 (Phases 1-6 complete, Phases 7-10 pending)
 
@@ -41,6 +41,7 @@ Last activity: 2026-02-18 — 07-01 complete (CLAP format output: impl ClapPlugi
 | Phase 06-ir-foundation-codegen-refactor P01 | 6 | 2 tasks | 4 files |
 | Phase 06-ir-foundation-codegen-refactor P02 | 18 | 3 tasks | 7 files |
 | Phase 07 P01 | 7 | 2 tasks | 10 files |
+| Phase 07 P02 | 11 | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -122,6 +123,10 @@ Recent decisions affecting current work:
 - [Phase 07]: CLAP_ID format is com.sequins.{plugin_name.to_lowercase()} — deterministic, permanent per FMT-03, no hashing needed
 - [Phase 07]: impl ClapPlugin added after nih_export_vst3!() in both Phase 3 and Phase 4 codegen paths — same pattern for both
 - [Phase 07]: build.rs CLAP bundle copy is conditional and handles both directory (macOS) and file (Linux) formats
+- [Phase 07-02]: FnCall3/FnCall2 generic parser: disambiguate mix/add/multiply by function name span in convert stage, not by named parsers
+- [Phase 07-02]: SplitBlock desugars at convert_raw_process_block() level — enables multiple Let statements from single SplitBlock position
+- [Phase 07-02]: Mix/Add/Multiply IR nodes use continue to skip chain edge; predecessors from named bindings only
+- [Phase 07-02]: node_to_position() and schedule_connected_with_idx() added for Plan 07-03 multi-predecessor codegen lookups
 
 ### v1.1 Architecture Decisions
 
@@ -151,5 +156,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-18
-Stopped at: Completed 07-01-PLAN.md (CLAP format output — impl ClapPlugin + build.rs bundle copy) — Phase 7 Plan 1 of 4
-Resume file: .planning/phases/07-parallel-routing/07-01-PLAN.md (Phase 7 next)
+Stopped at: Completed 07-02-PLAN.md (signal math AST/IR: MixCall/AddCall/MultiplyCall/SplitBlock + SfgNode::Mix/Add/Multiply) — Phase 7 Plan 2 of 4
+Resume file: .planning/phases/07-parallel-routing-and-signal-math/07-03-PLAN.md (Phase 7 next)
